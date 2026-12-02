@@ -39,9 +39,10 @@ jobs:
           version-type: strict
       - name: Build tmux ${{ matrix.tmux }}
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.tmux }}
+          version: ${{ matrix.tmux }}
+          add-to-path: false
       - name: Select the built tmux
         env:
           TMUX_BINARY: ${{ steps.tmux.outputs.binary }}
@@ -110,18 +111,20 @@ jobs:
           version-type: strict
       - name: Build the older tmux daemon
         id: daemon
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.daemon }}
+          version: ${{ matrix.daemon }}
+          add-to-path: false
       - name: Keep the daemon executable for the mixed-client test
         env:
           BUILT_TMUX: ${{ steps.daemon.outputs.binary }}
         run: install -D -m 0755 "$BUILT_TMUX" "$RUNNER_TEMP/erlang-floor-daemon/tmux"
       - name: Build the 3.3a client
         id: client
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: '3.3a'
+          version: '3.3a'
+          add-to-path: false
       - name: Print the tmux binary checksums
         env:
           BUILT_CLIENT: ${{ steps.client.outputs.binary }}

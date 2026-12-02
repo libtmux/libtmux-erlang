@@ -7,14 +7,14 @@ Support includes the releases between them. Each cell runs the current
 core checks and clean source-package installation; remaining suite features
 retain their implementation gates.
 
-The workflow builds tmux with the shared
-[build-tmux action](https://github.com/libtmux/.github/blob/30f81842b1e639ea4e25f93f1f2543504178e228/actions/build-tmux/README.md)
-and installs packages with the shared
+The workflow installs tmux with
+[libtmux/setup-tmux](https://github.com/libtmux/setup-tmux) (`v0.1.0`) and
+installs packages with the shared
 [apt-get action](https://github.com/libtmux/.github/blob/30f81842b1e639ea4e25f93f1f2543504178e228/actions/apt-get/README.md).
-The build-tmux action pins each release archive by SHA256, keys its cache on
-the runner image, compiler and recipe, and validates a restored build before
-use. It saves a cache entry only after that validation. Both actions are
-pinned to a full commit.
+`libtmux/setup-tmux` installs verified prebuilt releases when available or
+compiles pinned source archives, keys source caches on the OS ABI, and
+validates a restored binary before use. Both actions are pinned to a full
+commit.
 
 The [setup-beam documentation](https://github.com/erlef/setup-beam/blob/54075bcc5e249e4758d363f27d099f55d843f124/README.md)
 recommends exact versions with strict matching. Actions are pinned to complete
