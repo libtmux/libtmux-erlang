@@ -1,14 +1,18 @@
 -module(tmux_stream_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1, delivers_and_accounts/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1, delivers_and_accounts/1,
          bounded_subscribers/1, abandoned_join/1, delayed_activation/1,
          retired_before_activation/1, fragmented_output/1, owner_death/1,
          session_retirement/1, borrowed_delivery/1]).
 
 %% Outer: a real control attachment delivers pane bytes and notifications.
-all() -> [delivers_and_accounts, bounded_subscribers, abandoned_join, delayed_activation,
-          retired_before_activation, fragmented_output, owner_death, session_retirement,
-          borrowed_delivery].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [delivers_and_accounts, bounded_subscribers, abandoned_join,
+                             delayed_activation, retired_before_activation,
+                             fragmented_output, owner_death, session_retirement,
+                             borrowed_delivery]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

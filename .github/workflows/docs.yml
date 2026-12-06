@@ -44,7 +44,7 @@ concurrency:
 
 jobs:
   build:
-    uses: libtmux/docs/.github/workflows/port-docs.yml@6e47aa143726238d3e276161e012073c5d1b08ed
+    uses: libtmux/docs/.github/workflows/port-docs.yml@51a615d50a0154340505fd4b49c3521d332ce694
     with:
       port: erlang
       tag-prefix: ''
@@ -65,7 +65,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@6e47aa143726238d3e276161e012073c5d1b08ed
+    uses: libtmux/docs/.github/workflows/reusable-deploy.yml@51a615d50a0154340505fd4b49c3521d332ce694
     with:
       path-prefix: erlang/${{ matrix.version }}
       artifact: docs-erlang-${{ matrix.version }}

@@ -4,7 +4,7 @@
 Check the compiled OTP archive as an installed consumer.
 
 ```console
-$ escript scripts/package/check_package.erl [--dialyzer]
+$ escript scripts/package/check_package.erl [--dialyzer | --dialyzer-only]
 ```
 
 Run `rebar3 compile` first, and `rebar3 dialyzer` before `--dialyzer`. The
@@ -17,7 +17,7 @@ when every command passed.
 installation. `check_hex_install` runs the installed quickstart.
 """.
 -mode(compile).
--export([main/1, exercise_consumer/4, exercise_quickstart/3, stage_consumer/2,
+-export([main/1, exercise_consumer/4, exercise_dialyzer/3, exercise_quickstart/3, stage_consumer/2,
          consumer_files/0, consumer_commands/2,
          dialyzer_commands/3, consumer_env/2, base_env/0, rebar_env/2, rebar_dirs/2,
          select_tmux/2, run_command/4, execute/3, receipt/3, run_script/1, write_json/2,
@@ -47,11 +47,12 @@ main(Arguments) ->
     case Arguments of
         [] -> run_script(fun() -> run(Root, #{dialyzer => false}) end);
         ["--dialyzer"] -> run_script(fun() -> run(Root, #{dialyzer => true}) end);
+        ["--dialyzer-only"] -> run_script(fun() -> run(Root, #{dialyzer_only => true}) end);
         [Help] when Help =:= "-h"; Help =:= "--help" ->
-            io:format("usage: check_package.erl [--dialyzer]~n"),
+            io:format("usage: check_package.erl [--dialyzer | --dialyzer-only]~n"),
             halt(0);
         _ ->
-            io:format(standard_error, "usage: check_package.erl [--dialyzer]~n", []),
+            io:format(standard_error, "usage: check_package.erl [--dialyzer | --dialyzer-only]~n", []),
             halt(2)
     end.
 
@@ -76,17 +77,30 @@ run(Root, Options) ->
     Started = erlang:monotonic_time(microsecond),
     ArtifactDir = filename:join([Root, "_build", "package-check"]),
     ok = filelib:ensure_path(ArtifactDir),
-    ReceiptFile = filename:join(ArtifactDir, "receipt.json"),
+    DialyzerOnly = maps:get(dialyzer_only, Options, false),
+    ReceiptName = case DialyzerOnly of
+        true -> "dialyzer-receipt.json";
+        false -> "receipt.json"
+    end,
+    ReceiptFile = filename:join(ArtifactDir, ReceiptName),
     ok = delete_file(ReceiptFile),
     {Archive, Prefix} = package_archive:assemble(Root, ?APP, ArtifactDir),
     {Commands, Temp} = script_util:with_tmp_dir("tmux-erlang-consumer", fun(Temp) ->
         ok = package_archive:extract(Archive, Temp),
         Ebin = filename:join([Temp, Prefix, "ebin"]),
-        {exercise_consumer(Root, Temp, Ebin, Options), Temp}
+        Ran = case DialyzerOnly of
+            true -> exercise_dialyzer(Root, Temp, Ebin);
+            false -> exercise_consumer(Root, Temp, Ebin, Options)
+        end,
+        {Ran, Temp}
     end),
     false = filelib:is_file(Temp),
     Seconds = (erlang:monotonic_time(microsecond) - Started) / 1.0e6,
-    Receipt = receipt(script_util:sha256_hex({file, Archive}), Commands, round6(Seconds)),
+    Sha256 = script_util:sha256_hex({file, Archive}),
+    Receipt = case DialyzerOnly of
+        true -> dialyzer_receipt(Sha256, Commands, round6(Seconds));
+        false -> receipt(Sha256, Commands, round6(Seconds))
+    end,
     io:put_chars(write_json(ReceiptFile, Receipt)),
     0.
 
@@ -120,6 +134,24 @@ exercise_consumer(Root, Temp, InstalledEbin, Options) ->
                 Commands ++ lists:map(Run, dialyzer_commands(Temp, InstalledEbin, Plt))
         end
     end).
+
+-doc """
+Compile the consumer modules and run only the Dialyzer and constructor-type
+checks against `InstalledEbin` without starting tmux.
+""".
+-spec exercise_dialyzer(file:filename(), file:filename(), file:filename()) -> [map()].
+exercise_dialyzer(Root, Temp, InstalledEbin) ->
+    Plt = plt(Root),
+    ok = stage_consumer(Root, Temp),
+    ok = stage_type_consumer(Root, Temp),
+    Env = maps:merge(scrub(?CONSUMER_SCRUBBED),
+                     #{<<"ERL_CRASH_DUMP">> => bin(filename:join(Temp, "erl_crash.dump"))}),
+    ConsumerEbin = filename:join(Temp, "consumer-ebin"),
+    Compile = ["erlc", "-Werror", "+debug_info", "-pa", InstalledEbin, "-o", ConsumerEbin,
+               "native_consumer.erl", "tmux_test_fixture.erl", "tmux_test_sandbox.erl"],
+    Commands = [{plain, Compile} | dialyzer_commands(Temp, InstalledEbin, Plt)],
+    [run_command(Root, Temp, Command, #{env => Env, json => Kind =:= json})
+     || {Kind, Command} <- Commands].
 
 -doc "Run the reader quickstart in `Temp` against the installed application.".
 -spec exercise_quickstart(file:filename(), file:filename(), file:filename()) -> map().
@@ -427,6 +459,14 @@ receipt(ArchiveSha256, Commands, Seconds) ->
       public_tmux_command_api => <<"PARTIAL: command values, operations and initial "
                                    "domain facades">>,
       publication => <<"UNVERIFIED">>}.
+
+dialyzer_receipt(ArchiveSha256, Commands, Seconds) ->
+    #{result => <<"PASS">>,
+      scope => <<"Compiled OTP archive, native consumer Dialyzer and constructor type checks">>,
+      archive_sha256 => ArchiveSha256,
+      commands => Commands,
+      temporary_consumer_removed => true,
+      seconds => Seconds}.
 
 -doc "Encode `Term` as JSON indented by two spaces, with a trailing newline.".
 -spec encode_json(term()) -> binary().

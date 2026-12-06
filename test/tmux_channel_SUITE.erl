@@ -1,10 +1,13 @@
 -module(tmux_channel_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1, duplex_credit/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1, duplex_credit/1,
          ownership_and_cancellation/1, owner_death/1]).
 
 %% Outer: native duplex I/O and helper retirement, without tmux attachment.
-all() -> [duplex_credit, ownership_and_cancellation, owner_death].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [duplex_credit, ownership_and_cancellation, owner_death]}].
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
     Config.

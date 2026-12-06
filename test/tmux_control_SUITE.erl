@@ -1,16 +1,20 @@
 -module(tmux_control_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1, attachment/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1, attachment/1,
          parent_closing/1, caller_death/1, attachment_hook/1, cleanup_pending/1,
          expired_startup/1, endpoint_unavailable/1, malformed_identity_tail/1,
          submitted_read_group/1, cancelled_mutation_group/1,
          submitted_mutation_group/1, mutation_hook_gap/1, overridden_marker/1]).
 
 %% Outer: real control clients and owned process retirement on both branches.
-all() -> [attachment, parent_closing, caller_death, attachment_hook, cleanup_pending,
-          expired_startup, endpoint_unavailable, malformed_identity_tail,
-          submitted_read_group, cancelled_mutation_group, submitted_mutation_group,
-          mutation_hook_gap, overridden_marker].
+all() -> [{group, parallel}, endpoint_unavailable].
+
+groups() ->
+    [{parallel, [parallel], [attachment, parent_closing, caller_death, attachment_hook,
+                             cleanup_pending, expired_startup, malformed_identity_tail,
+                             submitted_read_group, cancelled_mutation_group,
+                             submitted_mutation_group, mutation_hook_gap,
+                             overridden_marker]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

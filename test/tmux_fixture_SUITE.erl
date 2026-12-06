@@ -1,12 +1,15 @@
 -module(tmux_fixture_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          command_failure_and_cleanup/1, owner_death/1, cancelled_client/1,
          startup_failure/1, unprepared_fixture_is_refused/1]).
 
 %% Outer: owned tmux daemon, pane descendants, and cancellation aftereffects.
-all() -> [command_failure_and_cleanup, owner_death, cancelled_client, startup_failure,
-          unprepared_fixture_is_refused].
+all() -> [{group, parallel}, unprepared_fixture_is_refused].
+
+groups() ->
+    [{parallel, [parallel], [command_failure_and_cleanup, owner_death, cancelled_client,
+                             startup_failure]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

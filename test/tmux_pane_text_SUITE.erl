@@ -1,14 +1,17 @@
 -module(tmux_pane_text_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          notices_visible_text/1, cancel_and_deadline/1, refuses_respawn/1,
          retires_admitted_capture/1, endpoint_death_retires_result/1,
          borrowed_endpoint/1, borrowed_replacement/1]).
 
 %% Outer: observe real text and lifetime changes on a private daemon.
-all() -> [notices_visible_text, cancel_and_deadline, refuses_respawn,
-          retires_admitted_capture, endpoint_death_retires_result,
-          borrowed_endpoint, borrowed_replacement].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [notices_visible_text, cancel_and_deadline, refuses_respawn,
+                             retires_admitted_capture, endpoint_death_retires_result,
+                             borrowed_endpoint, borrowed_replacement]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

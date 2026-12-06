@@ -1,6 +1,6 @@
 -module(tmux_server_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          borrowed_commands/1, cancellation/1, operation_owner/1, stale_endpoint/1,
          replacement_endpoint/1, retirement_requests/1,
          ownership_transfer/1, transfer_timeout/1, endpoint_owner/1, admission_limits/1, result_retention/1,
@@ -9,11 +9,15 @@
          typed_kill_dispatch_replacement/1]).
 
 %% Outer: real tmux commands, operation ownership and borrowed-server survival.
-all() -> [borrowed_commands, cancellation, operation_owner, stale_endpoint,
-          replacement_endpoint, retirement_requests,
-          ownership_transfer, transfer_timeout, endpoint_owner, admission_limits, result_retention,
-          admission_expiry, registry_restart, command_origins, capability_bootstrap,
-          typed_kill, typed_kill_stale, typed_kill_dispatch_replacement].
+all() -> [{group, parallel}, registry_restart].
+
+groups() ->
+    [{parallel, [parallel], [borrowed_commands, cancellation, operation_owner,
+                             stale_endpoint, replacement_endpoint, retirement_requests,
+                             ownership_transfer, transfer_timeout, endpoint_owner,
+                             admission_limits, result_retention, admission_expiry,
+                             command_origins, capability_bootstrap, typed_kill,
+                             typed_kill_stale, typed_kill_dispatch_replacement]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

@@ -1,10 +1,14 @@
 -module(tmux_hook_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          arrays_and_effects/1, linked_context/1, automatic_hook/1, missing_session/1]).
 
 %% Outer: stored commands and hook effects need an isolated native daemon.
-all() -> [arrays_and_effects, linked_context, automatic_hook, missing_session].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [arrays_and_effects, linked_context, automatic_hook,
+                             missing_session]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

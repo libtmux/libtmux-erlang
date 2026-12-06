@@ -1,15 +1,18 @@
 -module(example_protocol_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          reply_allows_completion/1, unexpected_reply_fails/1, missing_reply_fails/1,
          failed_run_replaces_success/1, interrupted_run_leaves_running/1,
          unencodable_result_fails/1]).
 
 %% Outer: the terminal job runs on a PTY and the example runner is a subprocess.
 %% erlexec, a test-profile dependency, supplies the PTY.
-all() -> [reply_allows_completion, unexpected_reply_fails, missing_reply_fails,
-          failed_run_replaces_success, interrupted_run_leaves_running,
-          unencodable_result_fails].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [reply_allows_completion, unexpected_reply_fails,
+                             missing_reply_fails, failed_run_replaces_success,
+                             interrupted_run_leaves_running, unencodable_result_fails]}].
 
 %% Bound for VM start-up on a loaded host. Every wait ends on its event, not on this bound.
 -define(START_MS, 10000).

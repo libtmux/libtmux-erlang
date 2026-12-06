@@ -1,14 +1,17 @@
 -module(tmux_owned_server_SUITE).
 -compile(nowarn_missing_spec).
 -include_lib("kernel/include/file.hrl").
--export([all/0, init_per_suite/1, end_per_suite/1, owned_lifetime/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1, owned_lifetime/1,
          namespace_replacement/1, owner_death/1, application_shutdown/1, startup_errors/1,
          scoped_lifetime/1, scoped_failures/1, scoped_timeout/1]).
 
 %% Outer: public owned lifetime, borrowed close and actual daemon retirement.
-all() -> [owned_lifetime, namespace_replacement, owner_death,
-          application_shutdown, startup_errors, scoped_lifetime, scoped_failures,
-          scoped_timeout].
+all() -> [{group, parallel}, application_shutdown].
+
+groups() ->
+    [{parallel, [parallel], [owned_lifetime, namespace_replacement, owner_death,
+                             startup_errors, scoped_lifetime, scoped_failures,
+                             scoped_timeout]}].
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
     Executable = case os:getenv("LIBTMUX_TEST_TMUX") of
@@ -355,7 +358,8 @@ startup_errors(Config) ->
         end),
         lists:foreach(fun(Mode) ->
             ok = file:write_file(<<Directory/binary, "/mode">>, Mode),
-            Options = #{executable => Fake, startup_timeout_ms => 6000},
+            Timeout = case Mode of <<"timeout">> -> 1000; _ -> 6000 end,
+            Options = #{executable => Fake, startup_timeout_ms => Timeout},
             {error, #{cleanup := complete} = Error} = tmux_server:start_owned(Options),
             case Mode of
                 <<"binding">> -> #{code := startup_binding_changed} = Error;

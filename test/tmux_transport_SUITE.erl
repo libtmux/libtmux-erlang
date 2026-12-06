@@ -1,14 +1,18 @@
 -module(tmux_transport_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          separate_output/1, input_and_arguments/1, output_limit/1,
          deadline/1, waiter_timeout/1, owner_death/1, exec_failure/1,
          incomplete_input/1, environment_and_cwd/1, asynchronous_requests/1]).
 
 %% Outer: real subprocess ownership and bounded I/O through the packaged helper.
-all() -> [separate_output, input_and_arguments, output_limit, deadline,
-          waiter_timeout, owner_death, exec_failure, incomplete_input, environment_and_cwd,
-          asynchronous_requests].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [separate_output, input_and_arguments, output_limit,
+                             deadline, waiter_timeout, owner_death, exec_failure,
+                             incomplete_input, environment_and_cwd,
+                             asynchronous_requests]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

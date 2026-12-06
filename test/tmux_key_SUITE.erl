@@ -1,6 +1,6 @@
 -module(tmux_key_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          registration/1, terminal_dispatch/1, terminal_failure/1, terminal_cancel/1]).
 
 %% Bound for each terminal event; every wait ends on its event, not on this bound.
@@ -8,7 +8,11 @@
 
 %% Outer: real bindings and terminal-client retirement need an isolated daemon.
 %% erlexec, a test-profile dependency, supplies the PTY for the attached client.
-all() -> [registration, terminal_dispatch, terminal_failure, terminal_cancel].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [registration, terminal_dispatch, terminal_failure,
+                             terminal_cancel]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -87,7 +91,7 @@ terminal_failure(Config) ->
     with_terminal(Config, fun(Server, Session, Driver) ->
         %% An unbound key must fail the completion proof and retire the client.
         {error, #{reason := {signal_timeout, done}, terminal_tail := Tail}} =
-            drive(Driver, <<"y">>),
+            drive(Driver#{done_timeout_ms => 500}, <<"y">>),
         true = is_binary(Tail),
         none = tmux_option:get(Session, <<"@bound">>, #{}),
         {ok, Current} = tmux_session:get(Server, tmux_model:get(id, Session)),
@@ -138,10 +142,10 @@ drive(Driver, Keys) when byte_size(Keys) > 0, byte_size(Keys) =< 4096 ->
     with_os_process(fun() -> signal_wait(Driver, ready) end, fun(Ready) ->
         with_os_process(fun() -> attach(Driver) end, fun(Client) ->
             try
-                ok = signalled(Ready, Client, ready),
+                ok = signalled(Ready, Client, ready, ?WAIT_MS),
                 with_os_process(fun() -> signal_wait(Driver, done) end, fun(Done) ->
                     ok = exec:send(Client, Keys),
-                    ok = signalled(Done, Client, done)
+                    ok = signalled(Done, Client, done, maps:get(done_timeout_ms, Driver, ?WAIT_MS))
                 end),
                 {ok, #{exit_status := 0}} = detach(Driver, Client),
                 ok = client_exit(Client),
@@ -187,13 +191,13 @@ identity(OsPid) ->
     end.
 
 %% A signal client exits zero once its channel is signalled.
-signalled(Waiter, Client, What) ->
+signalled(Waiter, Client, What, TimeoutMs) ->
     receive
         {'DOWN', Waiter, process, _, normal} -> ok;
         {'DOWN', Waiter, process, _, Status} -> error({signal_command_failed, What, Status});
         {'DOWN', Client, process, _, Status} -> error({client_exited_early, What, Status});
         cancel -> error(cancelled)
-    after ?WAIT_MS -> error({signal_timeout, What})
+    after TimeoutMs -> error({signal_timeout, What})
     end.
 
 detach(Driver, Client) ->

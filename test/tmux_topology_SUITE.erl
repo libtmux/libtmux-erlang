@@ -1,10 +1,14 @@
 -module(tmux_topology_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          physical_moves/1, contextual_breaks/1, explicit_client_selection/1]).
 
 %% Outer: topology assertions require owned live servers and process retirement.
-all() -> [physical_moves, contextual_breaks, explicit_client_selection].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [physical_moves, contextual_breaks,
+                             explicit_client_selection]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

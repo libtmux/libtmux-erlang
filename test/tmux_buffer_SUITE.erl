@@ -1,10 +1,13 @@
 -module(tmux_buffer_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          byte_buffers/1, paste_delivery/1]).
 
 %% Outer: exact buffers and pane input require an owned native server.
-all() -> [byte_buffers, paste_delivery].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [byte_buffers, paste_delivery]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

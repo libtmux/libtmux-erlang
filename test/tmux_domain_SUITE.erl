@@ -1,13 +1,15 @@
 -module(tmux_domain_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1, creation_and_identity/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1, creation_and_identity/1,
          launch_and_input/1, capture_bytes/1, linked_snapshot/1, snapshot_limits/1,
          geometry/1, window_geometry/1, membership_actions/1, respawn/1, observed_identity/1]).
 
 %% Outer: public domain calls, literal values, explicit binding and owned teardown.
-all() -> [creation_and_identity, launch_and_input, capture_bytes,
-          linked_snapshot, snapshot_limits, geometry, window_geometry, membership_actions, respawn,
-          observed_identity].
+all() -> [{group, parallel}, observed_identity, window_geometry, linked_snapshot].
+
+groups() ->
+    [{parallel, [parallel], [creation_and_identity, launch_and_input, capture_bytes,
+                             snapshot_limits, geometry, membership_actions, respawn]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

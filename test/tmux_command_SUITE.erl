@@ -1,13 +1,16 @@
 -module(tmux_command_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1, literal_arguments/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1, literal_arguments/1,
          singleton_argv/1, source_configuration/1, wait_channels/1,
          literal_shell_bytes/1, config_command_round_trip/1, command_sequences/1]).
 
 %% Outer: tmux argv/format parsing and singleton pane-command execution.
-all() -> [literal_arguments, literal_shell_bytes, singleton_argv,
-          source_configuration, wait_channels, config_command_round_trip,
-          command_sequences].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [literal_arguments, literal_shell_bytes, singleton_argv,
+                             source_configuration, wait_channels,
+                             config_command_round_trip, command_sequences]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

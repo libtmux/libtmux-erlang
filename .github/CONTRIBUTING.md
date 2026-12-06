@@ -106,9 +106,10 @@ The restricted ASCII regex dialect has a separate
 are test-only tools; the core remains OTP-only. The mid loop checks fixture
 drift, while CI runs matching against PCRE2, JavaScript and Rust regex.
 
-[CI source builds](../tools/ci/README.md) explains the tmux matrix, the shared
-build action and separate PropEr profile. Both the local runner and CI use
-the Erlang and Rebar3 tools on `PATH`.
+[CI source builds](../tools/ci/README.md) explains the tmux matrix, the
+`libtmux/setup-tmux` action, tmux-independent `gates` vs `native` splits and
+the separate PropEr profile. Both the local runner and CI use the Erlang and
+Rebar3 tools on `PATH`.
 
 Edit schema/entities.json, then regenerate the native records and registry:
 

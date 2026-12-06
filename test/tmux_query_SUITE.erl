@@ -1,14 +1,17 @@
 -module(tmux_query_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          complete_graph_and_residuals/1, numeric_and_candidate_equivalence/1,
          recursive_candidate_implication/1, limits_and_read_retry/1,
          framed_field_bytes/1, large_hydration_output/1]).
 
 %% Outer: source codecs, native format arithmetic and owned graph captures.
-all() -> [complete_graph_and_residuals, numeric_and_candidate_equivalence,
-          recursive_candidate_implication, limits_and_read_retry,
-          framed_field_bytes, large_hydration_output].
+all() -> [complete_graph_and_residuals, {group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [numeric_and_candidate_equivalence,
+                             recursive_candidate_implication, limits_and_read_retry,
+                             framed_field_bytes, large_hydration_output]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

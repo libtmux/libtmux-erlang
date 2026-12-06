@@ -120,6 +120,10 @@ dialyzer_needs_a_table_before_anything_runs_test() ->
         assert_failed("rebar3 dialyzer first", fun() ->
             check_package:exercise_consumer(Root, filename:join(Temp, "absent"),
                                             filename:join(Temp, "ebin"), #{dialyzer => true})
+        end),
+        assert_failed("rebar3 dialyzer first", fun() ->
+            check_package:exercise_dialyzer(Root, filename:join(Temp, "absent"),
+                                            filename:join(Temp, "ebin"))
         end)
     end).
 

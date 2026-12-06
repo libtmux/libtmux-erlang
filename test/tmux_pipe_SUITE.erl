@@ -1,10 +1,13 @@
 -module(tmux_pipe_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          duplex_and_toggle/1, output_and_input/1]).
 
 %% Outer: real PTY/pipe bytes, independent consumer ACKs and owned retirement.
-all() -> [duplex_and_toggle, output_and_input].
+all() -> [{group, parallel}].
+
+groups() ->
+    [{parallel, [parallel], [duplex_and_toggle, output_and_input]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
