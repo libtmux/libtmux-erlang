@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  merge_group:
   workflow_dispatch:
   workflow_call:
 
@@ -18,8 +19,200 @@ env:
   ERL_FLAGS: '+S 4:4'
 
 jobs:
+  plan:
+    name: Plan CI lanes
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      run_gates: ${{ steps.classify.outputs.run_gates }}
+      run_native: ${{ steps.classify.outputs.run_native }}
+      run_daemon_floor: ${{ steps.classify.outputs.run_daemon_floor }}
+      run_native_helper: ${{ steps.classify.outputs.run_native_helper }}
+      run_properties: ${{ steps.classify.outputs.run_properties }}
+      run_regex: ${{ steps.classify.outputs.run_regex }}
+      run_docs: ${{ steps.classify.outputs.run_docs }}
+    steps:
+      - name: Check out repository history for PR diff
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+
+          event = os.environ.get("EVENT_NAME", "")
+          keys = [
+              "run_gates",
+              "run_native",
+              "run_daemon_floor",
+              "run_native_helper",
+              "run_properties",
+              "run_regex",
+              "run_docs",
+          ]
+
+          def emit(values):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                  for k in keys:
+                      fh.write(f"{k}={'true' if values[k] else 'false'}\n")
+              print("plan:", values)
+
+          if event != "pull_request":
+              emit({k: True for k in keys})
+              raise SystemExit(0)
+
+          base = os.environ.get("BASE_SHA", "")
+          head = os.environ.get("HEAD_SHA", "HEAD")
+          res = subprocess.run(
+              ["git", "diff", "--name-only", f"{base}...{head}"],
+              capture_output=True,
+              text=True,
+          )
+          if res.returncode != 0:
+              emit({k: True for k in keys})
+              raise SystemExit(0)
+
+          files = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+          if not files:
+              emit({k: True for k in keys})
+              raise SystemExit(0)
+
+          meta_skip_exact = {
+              ".github/workflows/docs.yml",
+              ".github/workflows/release.yml",
+              ".github/dependabot.yml",
+              ".github/RELEASE.md",
+              ".github/SCRIPTS.md",
+              ".github/repository.json",
+              ".github/social-preview.png",
+              "AGENTS.md",
+              "CLAUDE.md",
+              "LICENSE",
+          }
+          docs_exact = {
+              "README.md",
+              "CHANGELOG.md",
+              ".github/example-width.toml",
+              ".github/CONTRIBUTING.md",
+              ".github/WRITING.md",
+              "tools/docs-tool.json",
+          }
+
+          def is_docs_file(p: str) -> bool:
+              return (
+                  p in docs_exact
+                  or p.startswith("docs/")
+                  or p.startswith("assets/")
+                  or p.startswith("scripts/docs/")
+              )
+
+          def is_native_helper_file(p: str) -> bool:
+              return (
+                  p.startswith("apps/libtmux_erlang/c_src/")
+                  or p.startswith("scripts/helper/")
+                  or p == "test/helper_fuzz.c"
+                  or p in {"rebar.config", "rebar.lock", ".tool-versions", ".github/workflows/ci.yml"}
+              )
+
+          def is_regex_file(p: str) -> bool:
+              return (
+                  p.startswith("tools/regex-conformance/")
+                  or p.startswith("scripts/regex/")
+                  or p.startswith("test/fixtures/regex")
+                  or "regex" in p
+                  or "filter" in p
+                  or p in {"rebar.config", "rebar.lock", ".tool-versions", ".github/workflows/ci.yml"}
+              )
+
+          if all(p in meta_skip_exact for p in files):
+              emit({k: False for k in keys})
+              raise SystemExit(0)
+
+          if all(is_docs_file(p) or p in meta_skip_exact for p in files):
+              vals = {k: False for k in keys}
+              vals["run_docs"] = True
+              emit(vals)
+              raise SystemExit(0)
+
+          vals = {
+              "run_gates": True,
+              "run_native": True,
+              "run_daemon_floor": True,
+              "run_native_helper": any(is_native_helper_file(p) for p in files),
+              "run_properties": True,
+              "run_regex": any(is_regex_file(p) for p in files),
+              "run_docs": True,
+          }
+          emit(vals)
+          PY
+
+  gates:
+    name: Static, unit and Dialyzer gates
+    needs: plan
+    if: needs.plan.outputs.run_gates == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the OTP and Rebar3 versions in .tool-versions
+        id: beam
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Cache Rebar3 test dependencies and erlexec build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/rebar3
+            _build/test/lib/erlexec
+          key: rebar3-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock') }}
+      - name: Cache Dialyzer PLT
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/default/*_plt
+          key: plt-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock', 'apps/*/src/*.app.src') }}
+      - name: Print the OTP, ERTS and Rebar3 versions
+        run: rebar3 version
+      - name: Compile library and test dependencies
+        run: |
+          rebar3 compile
+          rebar3 as test compile
+      - name: Check example width
+        uses: libtmux/.github/actions/check-example-width@bd3bae79572512da032287202d74c8da03b5967b
+      - name: Unit, generated-source and whitespace checks
+        run: escript scripts/check/check.erl mid
+      - name: Measure whole child VM and escript startup
+        run: escript scripts/check/measure_startup.erl
+      - name: Check library Dialyzer
+        run: rebar3 dialyzer
+      - name: Check installed consumer and model types with Dialyzer
+        run: escript scripts/package/check_package.erl --dialyzer-only
+      - name: Preserve gate receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gates-receipts
+          path: |
+            _build/checks
+            _build/package-check/dialyzer-receipt.json
+          if-no-files-found: warn
+          retention-days: 14
+
   native:
     name: OTP 29 / tmux ${{ matrix.tmux }} / ${{ matrix.runner }}
+    needs: plan
+    if: needs.plan.outputs.run_native == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -37,125 +230,158 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
-      - name: Build tmux ${{ matrix.tmux }}
+      # tmux_pane_exit_SUITE requires dynamic glibc linkage for LD_PRELOAD=reap_gate.so,
+      # and raw non-UTF-8 byte tests require glibc behavior rather than static musl.
+      # setup-tmux caches validated source builds under tmux-source-v1-... per ABI.
+      - name: Setup tmux ${{ matrix.tmux }}
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: ${{ matrix.tmux }}
+          version: ${{ matrix.tmux }}
+          compile: "true"
+          add-to-path: "false"
       - name: Select the built tmux
         env:
           TMUX_BINARY: ${{ steps.tmux.outputs.binary }}
         run: echo "LIBTMUX_TEST_TMUX=$TMUX_BINARY" >> "$GITHUB_ENV"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache Rebar3 test dependencies and erlexec build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: _build/default/*_plt
-          key: plt-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock', 'apps/*/src/*.app.src') }}
-      - name: Print the OTP, ERTS and Rebar3 versions
-        run: rebar3 version
-      - name: Print the tmux version
-        run: '"$LIBTMUX_TEST_TMUX" -V'
-      - name: Print the tmux binary checksum
-        run: sha256sum "$LIBTMUX_TEST_TMUX"
-      - name: Prepare test dependencies
-        run: rebar3 as test compile
-      - name: Check example width
-        uses: libtmux/.github/actions/check-example-width@bd3bae79572512da032287202d74c8da03b5967b
-      - name: Unit, generated-source and whitespace checks
-        run: escript scripts/check/check.erl mid
-      - name: Measure whole child VM and escript startup
-        run: escript scripts/check/measure_startup.erl
-      - name: Compile, helper, Dialyzer, owned integration and archive consumer
-        run: escript scripts/check/check.erl outer
+          path: |
+            ~/.cache/rebar3
+            _build/test/lib/erlexec
+          key: rebar3-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock') }}
+      - name: Cache pinned source-package tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/source-package-tools
+          key: source-pkg-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ hashFiles('tools/package-tool.json') }}
+      - name: Print the tmux version and checksum
+        run: |
+          "$LIBTMUX_TEST_TMUX" -V
+          sha256sum "$LIBTMUX_TEST_TMUX"
+      - name: Compile library and test dependencies
+        run: |
+          rebar3 compile
+          rebar3 as test compile
+      - name: Run owned Common Test suites
+        run: rebar3 ct
+      - name: Run live documentation examples
+        run: escript scripts/check/run_examples.escript
+      - name: Verify guide corpus against example receipts
+        run: escript scripts/docs/check_docs.erl --examples-receipt _build/checks/examples.json
+      - name: Check installed OTP archive consumer
+        run: escript scripts/package/check_package.erl
       - name: Prepare pinned source-package tools
         run: escript scripts/package/check_source_package.erl --prepare
       - name: Build and install exact Hex source artifacts
         run: escript scripts/package/check_source_package.erl
-      - name: Preserve the archive consumer's tmux server log
+      - name: Preserve tmux and Common Test failure logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tmux-log-${{ matrix.runner }}-tmux-${{ matrix.tmux }}
-          path: _build/tmux-log
+          path: |
+            _build/tmux-log
+            _build/test/logs
           if-no-files-found: warn
           retention-days: 14
-      - name: Preserve check receipts and integration logs
+      - name: Preserve check receipts and source-package qualification
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checks-${{ matrix.runner }}-tmux-${{ matrix.tmux }}
           path: |
             _build/checks
-            _build/test/logs
             _build/package-check/receipt.json
             _build/source-package-check
           if-no-files-found: warn
           retention-days: 14
 
   daemon-floor:
-    name: Refuse tmux ${{ matrix.daemon }}
+    name: Refuse legacy tmux daemons (3.0a..3.3)
+    needs: plan
+    if: needs.plan.outputs.run_daemon_floor == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        daemon: ['3.0a', '3.1c', '3.2a', '3.3']
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the OTP and Rebar3 versions in .tool-versions
+        id: beam
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           version-file: .tool-versions
           version-type: strict
-      - name: Build the older tmux daemon
-        id: daemon
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+      - name: Cache Rebar3 test dependencies and erlexec build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          ref: ${{ matrix.daemon }}
-      - name: Keep the daemon executable for the mixed-client test
-        env:
-          BUILT_TMUX: ${{ steps.daemon.outputs.binary }}
-        run: install -D -m 0755 "$BUILT_TMUX" "$RUNNER_TEMP/erlang-floor-daemon/tmux"
-      - name: Build the 3.3a client
+          path: |
+            ~/.cache/rebar3
+            _build/test/lib/erlexec
+          key: rebar3-test-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock') }}
+      - name: Setup the 3.3a client
         id: client
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: '3.3a'
-      - name: Print the tmux binary checksums
-        env:
-          BUILT_CLIENT: ${{ steps.client.outputs.binary }}
-        run: sha256sum "$RUNNER_TEMP/erlang-floor-daemon/tmux" "$BUILT_CLIENT"
+          version: '3.3a'
+          add-to-path: "false"
+      - name: Setup tmux 3.0a daemon
+        id: daemon-30a
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: '3.0a'
+          add-to-path: "false"
+      - name: Setup tmux 3.1c daemon
+        id: daemon-31c
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: '3.1c'
+          add-to-path: "false"
+      - name: Setup tmux 3.2a daemon
+        id: daemon-32a
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: '3.2a'
+          add-to-path: "false"
+      - name: Setup tmux 3.3 daemon
+        id: daemon-33
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
+        with:
+          version: '3.3'
+          add-to-path: "false"
       - name: Compile the private fixture
         run: rebar3 as test compile
-      - name: Check refusal and unchanged daemon state
+      - name: Check refusal and unchanged daemon state across 3.0a..3.3
         env:
-          BUILT_CLIENT: ${{ steps.client.outputs.binary }}
-          DAEMON_RELEASE: ${{ matrix.daemon }}
-        run: >-
-          escript test/check_daemon_floor.erl
-          "$RUNNER_TEMP/erlang-floor-daemon/tmux"
-          "$BUILT_CLIENT" "$DAEMON_RELEASE" 3.3a
-      - name: Check refusal with a matching older client
-        if: matrix.daemon == '3.2a' || matrix.daemon == '3.3'
-        env:
-          DAEMON_RELEASE: ${{ matrix.daemon }}
-        run: >-
-          escript test/check_daemon_floor.erl
-          "$RUNNER_TEMP/erlang-floor-daemon/tmux"
-          "$RUNNER_TEMP/erlang-floor-daemon/tmux"
-          "$DAEMON_RELEASE" "$DAEMON_RELEASE"
+          CLIENT_33A: ${{ steps.client.outputs.binary }}
+          DAEMON_30A: ${{ steps.daemon-30a.outputs.binary }}
+          DAEMON_31C: ${{ steps.daemon-31c.outputs.binary }}
+          DAEMON_32A: ${{ steps.daemon-32a.outputs.binary }}
+          DAEMON_33: ${{ steps.daemon-33.outputs.binary }}
+        run: |
+          set -euo pipefail
+          sha256sum "$CLIENT_33A" "$DAEMON_30A" "$DAEMON_31C" "$DAEMON_32A" "$DAEMON_33"
+          escript test/check_daemon_floor.erl "$DAEMON_30A" "$CLIENT_33A" 3.0a 3.3a
+          escript test/check_daemon_floor.erl "$DAEMON_31C" "$CLIENT_33A" 3.1c 3.3a
+          escript test/check_daemon_floor.erl "$DAEMON_32A" "$CLIENT_33A" 3.2a 3.3a
+          escript test/check_daemon_floor.erl "$DAEMON_32A" "$DAEMON_32A" 3.2a 3.2a
+          escript test/check_daemon_floor.erl "$DAEMON_33" "$CLIENT_33A" 3.3 3.3a
+          escript test/check_daemon_floor.erl "$DAEMON_33" "$DAEMON_33" 3.3 3.3
       - name: Preserve the refusal receipts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: daemon-floor-${{ matrix.daemon }}
+          name: daemon-floor
           path: _build/checks/daemon-floor-*.json
           if-no-files-found: warn
           retention-days: 14
 
   native-helper:
     name: Native helper sanitizers / ${{ matrix.runner }}
+    needs: plan
+    if: needs.plan.outputs.run_native_helper == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
@@ -177,6 +403,13 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
+      - name: Cache Rebar3 test dependencies and erlexec build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/rebar3
+            _build/test/lib/erlexec
+          key: rebar3-erlexec-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock') }}
       - name: Compile the library and scripts
         run: rebar3 compile
       - name: Check helper lifecycle and framed-input parser
@@ -192,6 +425,8 @@ jobs:
 
   properties:
     name: Generated filter properties
+    needs: plan
+    if: needs.plan.outputs.run_properties == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -204,6 +439,13 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
+      - name: Cache Rebar3 property dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/rebar3
+            _build/property
+          key: rebar3-property-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock') }}
       - name: Prepare isolated test dependencies
         run: rebar3 as property,test get-deps
       - name: Run PropEr properties
@@ -219,6 +461,8 @@ jobs:
 
   regex:
     name: Portable regex reference engines
+    needs: plan
+    if: needs.plan.outputs.run_regex == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -237,6 +481,14 @@ jobs:
         with:
           node-version: '26.5.1'
           package-manager-cache: false
+      - name: Cache Rust reference engine build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            _build/regex-conformance
+          key: regex-cargo-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('tools/regex-conformance/Cargo.lock') }}
       - name: Install the Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build the Rust reference engine
@@ -258,6 +510,8 @@ jobs:
 
   documentation:
     name: Native API browser and guide corpus
+    needs: plan
+    if: needs.plan.outputs.run_docs == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -276,6 +530,9 @@ jobs:
         with:
           path: _build/tools/ex_doc
           key: exdoc-${{ hashFiles('tools/docs-tool.json') }}
+      - name: Check example width
+        if: needs.plan.outputs.run_gates != 'true'
+        uses: libtmux/.github/actions/check-example-width@bd3bae79572512da032287202d74c8da03b5967b
       - name: Compile native documentation chunks
         run: rebar3 compile
       - name: Prepare pinned documentation renderer
@@ -300,3 +557,51 @@ jobs:
             _build/api-docs.json
           if-no-files-found: warn
           retention-days: 14
+
+  required:
+    name: required
+    if: always()
+    needs: [plan, gates, native, daemon-floor, native-helper, properties, regex, documentation]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Verify every planned job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          plan = needs["plan"]
+          if plan["result"] != "success":
+              print(f"::error::plan job did not succeed: {plan['result']}", file=sys.stderr)
+              raise SystemExit(1)
+
+          outputs = plan["outputs"]
+          mapping = {
+              "gates": outputs.get("run_gates"),
+              "native": outputs.get("run_native"),
+              "daemon-floor": outputs.get("run_daemon_floor"),
+              "native-helper": outputs.get("run_native_helper"),
+              "properties": outputs.get("run_properties"),
+              "regex": outputs.get("run_regex"),
+              "documentation": outputs.get("run_docs"),
+          }
+
+          failed = False
+          for job, enabled in mapping.items():
+              result = needs[job]["result"]
+              print(f"{job}: enabled={enabled}, result={result}")
+              if enabled == "true":
+                  if result != "success":
+                      print(f"::error::required job {job} had result {result!r}", file=sys.stderr)
+                      failed = True
+              else:
+                  if result != "skipped":
+                      print(f"::error::disabled job {job} had unexpected result {result!r}", file=sys.stderr)
+                      failed = True
+
+          if failed:
+              raise SystemExit(1)
+          PY

@@ -82,6 +82,10 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/tools/ex_doc
+          key: exdoc-${{ hashFiles('tools/docs-tool.json') }}
       - name: Compile the library and scripts
         run: rebar3 compile
       - name: Test the release checks
@@ -115,7 +119,6 @@ jobs:
 
   qualify:
     name: Qualify exact tag on supported endpoints
-    needs: candidate
     if: github.event_name == 'push' && github.ref_type == 'tag'
     uses: ./.github/workflows/ci.yml
 
@@ -148,6 +151,10 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: _build/tools/ex_doc
+          key: exdoc-${{ hashFiles('tools/docs-tool.json') }}
       - name: Compile the library and scripts
         run: rebar3 compile
       - name: Bind candidate to exact native source qualification
@@ -231,11 +238,12 @@ jobs:
         env:
           VERSION: ${{ steps.release.outputs.version }}
         run: escript "$RUNNER_TEMP/erlang-release/check_release.erl" --hexdocs "$VERSION"
-      - name: Build pinned tmux 3.8
+      - name: Setup pinned tmux 3.8
         id: tmux
-        uses: libtmux/.github/actions/build-tmux@30f81842b1e639ea4e25f93f1f2543504178e228
+        uses: libtmux/setup-tmux@96c8f0d575eae62d1c3419ef919b69ecc43f3cac # v0.1.0
         with:
-          ref: '3.8'
+          version: '3.8'
+          add-to-path: "false"
       - name: Run the quickstart from a clean public install
         env:
           VERSION: ${{ steps.release.outputs.version }}

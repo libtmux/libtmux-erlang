@@ -1,12 +1,15 @@
 -module(tmux_option_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1, scalar_scope/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1, scalar_scope/1,
          arrays_and_bytes/1, missing_targets/1, catalogue/1, c_locale/1,
          scalar_batches/1, batch_target_changes/1]).
 
 %% Outer: native option tables and byte round trips need an owned real server.
-all() -> [scalar_scope, arrays_and_bytes, missing_targets, catalogue, c_locale,
-          scalar_batches, batch_target_changes].
+all() -> [{group, parallel}, c_locale, scalar_batches].
+
+groups() ->
+    [{parallel, [parallel], [scalar_scope, arrays_and_bytes, missing_targets,
+                             catalogue, batch_target_changes]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),

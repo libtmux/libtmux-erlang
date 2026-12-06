@@ -9,9 +9,11 @@
 all() -> [version_gate, {group, programs}].
 
 groups() ->
-    [{programs, [], [exit_results, launch_environment, independent_waits,
-                     descendant_retirement, capture_limits, replaced_capture,
-                     retained_slots, controller_crash, setup_retirement, running_stop]}].
+    [{programs, [], [{group, programs_parallel}, retained_slots, controller_crash,
+                     setup_retirement]},
+     {programs_parallel, [parallel], [exit_results, launch_environment, independent_waits,
+                                      descendant_retirement, capture_limits,
+                                      replaced_capture, running_stop]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -32,7 +34,8 @@ init_per_group(programs, Config) ->
     case tmux_capability:require(Version, program_history) of
         ok -> Config;
         {error, #{code := unsupported_capability}} -> {skip, "managed programs require tmux 3.8"}
-    end.
+    end;
+init_per_group(_, Config) -> Config.
 
 end_per_group(_, _) -> ok.
 

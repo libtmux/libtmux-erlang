@@ -1,6 +1,6 @@
 -module(tmux_pane_exit_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
          exit_status/1, waits_for_a_running_pane/1, killed_by_signal/1,
          waits_after_pty_closes/1, closed_pty_requires_generation/1,
          fast_eof_before_watch/1, retention_required/1, deadline/1,
@@ -14,16 +14,21 @@
          late_readiness_preserves_result/1, late_readiness_tolerates_eviction/1]).
 
 %% Outer: a pane's exit status and signal exist only on an owned native server.
-all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
-          waits_after_pty_closes, closed_pty_requires_generation,
-          fast_eof_before_watch, retention_required, deadline, vanished_pane,
-          invalid_options, hook_removed, caller_death_removes_hook,
-          respawn_does_not_replace_exit, closed_pty_live_deadline,
-          unpublished_exit_deadline, deadline_before_action,
-          vanished_during_wait, replaced_running_pane,
-          cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
-          client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
-          late_readiness_preserves_result, late_readiness_tolerates_eviction].
+all() -> [{group, parallel}, deadline, deadline_before_action, vanished_during_wait,
+          replaced_running_pane, cancelled_wait, hook_removed,
+          caller_death_removes_hook, closed_pty_live_deadline,
+          unpublished_exit_deadline].
+
+groups() ->
+    [{parallel, [parallel], [exit_status, waits_for_a_running_pane, killed_by_signal,
+                             waits_after_pty_closes, closed_pty_requires_generation,
+                             fast_eof_before_watch, retention_required, vanished_pane,
+                             invalid_options, respawn_does_not_replace_exit,
+                             replacement_daemon,
+                             native_wait_registered_without_hooks, client_daemon_mismatch,
+                             client_readiness_keeps_endpoint_responsive,
+                             late_readiness_preserves_result,
+                             late_readiness_tolerates_eviction]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
