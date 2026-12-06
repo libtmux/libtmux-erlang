@@ -81,3 +81,5 @@ jobs:
       role-arn: ${{ secrets.LIBTMUX_DOCS_ROLE_ARN }}
       bucket: ${{ secrets.LIBTMUX_DOCS_BUCKET }}
       distribution: ${{ secrets.LIBTMUX_DOCS_DISTRIBUTION }}
+
+# Temporary path-routing verification comment
