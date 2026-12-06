@@ -403,6 +403,13 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
+      - name: Cache Rebar3 test dependencies and erlexec build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/rebar3
+            _build/test/lib/erlexec
+          key: rebar3-erlexec-${{ runner.os }}-${{ runner.arch }}-${{ steps.beam.outputs.otp-version }}-${{ steps.beam.outputs.rebar3-version }}-${{ hashFiles('rebar.config', 'rebar.lock') }}
       - name: Compile the library and scripts
         run: rebar3 compile
       - name: Check helper lifecycle and framed-input parser

@@ -1,6 +1,6 @@
 -module(helper_protocol_SUITE).
 -compile(nowarn_missing_spec).
--export([all/0, groups/0, init_per_suite/1, end_per_suite/1,
+-export([all/0, init_per_suite/1, end_per_suite/1,
          missing_children_rejects_before_fork/1, independent_credits/1,
          stdout_stderr_and_exit_status/1, partial_write_is_accounted/1,
          reaps_a_descendant_outside_the_group/1, parent_eof_retires_the_child/1,
@@ -9,16 +9,11 @@
 
 %% Outer: the helper's byte credits, writes and owned retirement, driven over
 %% its framed stdio protocol. LIBTMUX_TEST_HELPER selects a sanitizer build.
-all() -> [{group, parallel}].
-
-groups() ->
-    [{parallel, [parallel], [missing_children_rejects_before_fork, independent_credits,
-                             stdout_stderr_and_exit_status, partial_write_is_accounted,
-                             reaps_a_descendant_outside_the_group,
-                             parent_eof_retires_the_child, timeout_keeps_its_reason,
-                             oversized_header_retires,
-                             exec_error_is_not_an_exit_status,
-                             vanished_process_has_no_identity]}].
+all() -> [missing_children_rejects_before_fork, independent_credits,
+          stdout_stderr_and_exit_status, partial_write_is_accounted,
+          reaps_a_descendant_outside_the_group, parent_eof_retires_the_child,
+          timeout_keeps_its_reason, oversized_header_retires,
+          exec_error_is_not_an_exit_status, vanished_process_has_no_identity].
 
 -define(DEADLINE, 900).
 -define(FRAME_LIMIT, 8194).
