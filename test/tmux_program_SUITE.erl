@@ -34,7 +34,8 @@ init_per_group(programs, Config) ->
     case tmux_capability:require(Version, program_history) of
         ok -> Config;
         {error, #{code := unsupported_capability}} -> {skip, "managed programs require tmux 3.8"}
-    end.
+    end;
+init_per_group(_, Config) -> Config.
 
 end_per_group(_, _) -> ok.
 
