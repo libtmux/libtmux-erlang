@@ -210,6 +210,13 @@ release tooling. Source-package assembly must include the relevant file;
 release qualification must reject a package without one. Do not invent a
 published release heading for an unreleased application.
 
+A final release entry explains the complete net user-facing delta since the
+previous final release, excluding prereleases (`alpha`, `beta`, `rc`). Fold
+intervening prerelease changes under the final release heading, remove
+superseded prerelease headings, drop prerelease-only churn, and never write a
+promotion stub. See
+[`libtmux/.github` `WRITING.md`](https://github.com/libtmux/.github/blob/main/WRITING.md#changelog-and-release-notes).
+
 Follow `scope(type[detail]): concise description` (50-character subject,
 72-character body lines, `why:` and `what:` separated by a blank line) and the
 pull-request rules in [`libtmux/.github/WRITING.md`][org-commits]. Use
