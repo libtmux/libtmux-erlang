@@ -32,7 +32,7 @@ and add this GitHub identity:
 - Environment: `hexpm`
 
 The publisher job has `id-token: write` and does not receive `HEX_API_KEY`.
-Pinned `rebar3_hex` 7.5.0 exchanges the GitHub token automatically. No AWS
+Pinned `rebar3_hex` 7.5.1 exchanges the GitHub token automatically. No AWS
 identity or website publisher credential is involved.
 
 Verify the saved identity from master before removing the bootstrap key:

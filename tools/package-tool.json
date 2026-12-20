@@ -2,8 +2,8 @@
   "packages": [
     {
       "name": "rebar3_hex",
-      "version": "7.5.0",
-      "sha256": "62f57c91c6300bd496624b432bc36c7c08e29f4e7bb6fde814ab9e3775753ddd"
+      "version": "7.5.1",
+      "sha256": "fd976e1beaea803d30444f6b59134c50d4c1739e222d695918e495d6cc182d28"
     },
     {
       "name": "hex_core",
