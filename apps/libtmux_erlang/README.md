@@ -13,16 +13,16 @@
 
 <p>
   <a href="https://hex.pm/packages/libtmux_erlang">Hex.pm</a> ·
-  <a href="https://libtmux.org/en/erlang/latest/reference/">API reference</a> ·
+  <a href="https://libtmux.org/erlang/reference/">API reference</a> ·
   <a href="https://libtmux-erlang.hexdocs.pm/readme.html">HexDocs</a> ·
-  <a href="https://libtmux.org/en/erlang/">Documentation</a> ·
+  <a href="https://libtmux.org/erlang/">Documentation</a> ·
   <a href="https://github.com/libtmux/libtmux-erlang/tree/master/examples">Examples</a>
 </p>
 
 <p>
   <a href="https://github.com/libtmux/libtmux-erlang/actions/workflows/ci.yml"><img src="https://github.com/libtmux/libtmux-erlang/actions/workflows/ci.yml/badge.svg" alt="Erlang checks"></a>
   <a href="https://hex.pm/packages/libtmux_erlang"><img src="https://img.shields.io/hexpm/v/libtmux_erlang?label=libtmux_erlang" alt="libtmux_erlang"></a>
-  <a href="https://libtmux.org/en/erlang/"><img src="https://img.shields.io/badge/docs-libtmux.org-0b7285" alt="libtmux.org"></a>
+  <a href="https://libtmux.org/erlang/"><img src="https://img.shields.io/badge/docs-libtmux.org-0b7285" alt="libtmux.org"></a>
   <a href="https://github.com/libtmux/libtmux-erlang/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license"></a>
 </p>
 
@@ -156,11 +156,11 @@ More: [Support and gaps](../../docs/compatibility.md) ·
 See [contributor checks](../../.github/CONTRIBUTING.md). The core is under the
 [MIT license](LICENSE).
 
-[tmux-session]: https://libtmux.org/en/erlang/latest/reference/tmux_session/
-[tmux-window]: https://libtmux.org/en/erlang/latest/reference/tmux_window/
-[tmux-pane]: https://libtmux.org/en/erlang/latest/reference/tmux_pane/
-[tmux-server]: https://libtmux.org/en/erlang/latest/reference/tmux_server/
-[tmux-snapshot]: https://libtmux.org/en/erlang/latest/reference/tmux_snapshot/
-[tmux-query]: https://libtmux.org/en/erlang/latest/reference/tmux_query/
-[api-with-server]: https://libtmux.org/en/erlang/latest/reference/tmux_server-with_server-2/
-[api-fetch]: https://libtmux.org/en/erlang/latest/reference/tmux_query-fetch-1/
+[tmux-session]: https://libtmux.org/erlang/reference/tmux_session/
+[tmux-window]: https://libtmux.org/erlang/reference/tmux_window/
+[tmux-pane]: https://libtmux.org/erlang/reference/tmux_pane/
+[tmux-server]: https://libtmux.org/erlang/reference/tmux_server/
+[tmux-snapshot]: https://libtmux.org/erlang/reference/tmux_snapshot/
+[tmux-query]: https://libtmux.org/erlang/reference/tmux_query/
+[api-with-server]: https://libtmux.org/erlang/reference/tmux_server-with_server-2/
+[api-fetch]: https://libtmux.org/erlang/reference/tmux_query-fetch-1/

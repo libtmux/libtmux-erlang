@@ -13,16 +13,16 @@
 
 <p>
   <a href="https://hex.pm/packages/libtmux_erlang">Hex.pm</a> ·
-  <a href="https://libtmux.org/en/erlang/latest/reference/">API reference</a> ·
+  <a href="https://libtmux.org/erlang/reference/">API reference</a> ·
   <a href="https://libtmux-erlang.hexdocs.pm/readme.html">HexDocs</a> ·
-  <a href="https://libtmux.org/en/erlang/">Documentation</a> ·
+  <a href="https://libtmux.org/erlang/">Documentation</a> ·
   <a href="https://github.com/libtmux/libtmux-erlang/tree/master/examples">Examples</a>
 </p>
 
 <p>
   <a href="https://github.com/libtmux/libtmux-erlang/actions/workflows/ci.yml"><img src="https://github.com/libtmux/libtmux-erlang/actions/workflows/ci.yml/badge.svg" alt="Erlang checks"></a>
   <a href="https://hex.pm/packages/libtmux_erlang"><img src="https://img.shields.io/hexpm/v/libtmux_erlang?label=libtmux_erlang" alt="libtmux_erlang"></a>
-  <a href="https://libtmux.org/en/erlang/"><img src="https://img.shields.io/badge/docs-libtmux.org-0b7285" alt="libtmux.org"></a>
+  <a href="https://libtmux.org/erlang/"><img src="https://img.shields.io/badge/docs-libtmux.org-0b7285" alt="libtmux.org"></a>
   <a href="https://github.com/libtmux/libtmux-erlang/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license"></a>
 </p>
 
@@ -406,8 +406,8 @@ Servers, sessions, windows, panes, snapshots and queries, with a bundled C
 helper for bounded tmux I/O.
 
 [![libtmux_erlang](https://img.shields.io/hexpm/v/libtmux_erlang?label=libtmux_erlang)](https://hex.pm/packages/libtmux_erlang)
-[API reference](https://libtmux.org/en/erlang/latest/reference/) ·
-[Documentation](https://libtmux.org/en/erlang/) ·
+[API reference](https://libtmux.org/erlang/reference/) ·
+[Documentation](https://libtmux.org/erlang/) ·
 [Hex.pm](https://hex.pm/packages/libtmux_erlang) ·
 [Changelog](apps/libtmux_erlang/CHANGELOG.md)
 
@@ -447,34 +447,34 @@ Part of the [libtmux.org](https://libtmux.org/) family alongside Python
 [language ports](https://github.com/libtmux) and
 [`tmux`](https://github.com/tmux/tmux).
 
-[tmux-session]: https://libtmux.org/en/erlang/latest/reference/tmux_session/
-[tmux-window]: https://libtmux.org/en/erlang/latest/reference/tmux_window/
-[tmux-pane]: https://libtmux.org/en/erlang/latest/reference/tmux_pane/
-[tmux-server]: https://libtmux.org/en/erlang/latest/reference/tmux_server/
-[tmux-snapshot]: https://libtmux.org/en/erlang/latest/reference/tmux_snapshot/
-[tmux-select]: https://libtmux.org/en/erlang/latest/reference/tmux_select/
-[tmux-query]: https://libtmux.org/en/erlang/latest/reference/tmux_query/
-[tmux-filter]: https://libtmux.org/en/erlang/latest/reference/tmux_filter/
-[api-with-owned]: https://libtmux.org/en/erlang/latest/reference/tmux_server-with_owned-2/
-[api-related]: https://libtmux.org/en/erlang/latest/reference/tmux_snapshot-related-3/
-[api-where]: https://libtmux.org/en/erlang/latest/reference/tmux_select-where-2/
-[api-fetch]: https://libtmux.org/en/erlang/latest/reference/tmux_query-fetch-1/
-[api-with-server]: https://libtmux.org/en/erlang/latest/reference/tmux_server-with_server-2/
-[api-await]: https://libtmux.org/en/erlang/latest/reference/tmux_operation-await-2/
-[api-wait-exit]: https://libtmux.org/en/erlang/latest/reference/tmux_pane-wait_exit-2/
+[tmux-session]: https://libtmux.org/erlang/reference/tmux_session/
+[tmux-window]: https://libtmux.org/erlang/reference/tmux_window/
+[tmux-pane]: https://libtmux.org/erlang/reference/tmux_pane/
+[tmux-server]: https://libtmux.org/erlang/reference/tmux_server/
+[tmux-snapshot]: https://libtmux.org/erlang/reference/tmux_snapshot/
+[tmux-select]: https://libtmux.org/erlang/reference/tmux_select/
+[tmux-query]: https://libtmux.org/erlang/reference/tmux_query/
+[tmux-filter]: https://libtmux.org/erlang/reference/tmux_filter/
+[api-with-owned]: https://libtmux.org/erlang/reference/tmux_server-with_owned-2/
+[api-related]: https://libtmux.org/erlang/reference/tmux_snapshot-related-3/
+[api-where]: https://libtmux.org/erlang/reference/tmux_select-where-2/
+[api-fetch]: https://libtmux.org/erlang/reference/tmux_query-fetch-1/
+[api-with-server]: https://libtmux.org/erlang/reference/tmux_server-with_server-2/
+[api-await]: https://libtmux.org/erlang/reference/tmux_operation-await-2/
+[api-wait-exit]: https://libtmux.org/erlang/reference/tmux_pane-wait_exit-2/
 [api-program-run]: https://libtmux-erlang.hexdocs.pm/tmux_program.html#run/3
-[api-explain]: https://libtmux.org/en/erlang/latest/reference/tmux_query-explain-1/
-[api-pushdown]: https://libtmux.org/en/erlang/latest/reference/tmux_query-pushdown-2/
-[api-sequence]: https://libtmux.org/en/erlang/latest/reference/tmux_command-sequence-1/
-[api-get-many]: https://libtmux.org/en/erlang/latest/reference/tmux_option-get_many-3/
-[api-attach]: https://libtmux.org/en/erlang/latest/reference/tmux_control-attach-3/
-[api-send-text]: https://libtmux.org/en/erlang/latest/reference/tmux_pane-send_text-2/
-[api-send-keys]: https://libtmux.org/en/erlang/latest/reference/tmux_pane-send_keys-2/
-[api-capture]: https://libtmux.org/en/erlang/latest/reference/tmux_pane-capture-2/
-[api-kill-pane]: https://libtmux.org/en/erlang/latest/reference/tmux_pane-kill-1/
-[api-kill-window]: https://libtmux.org/en/erlang/latest/reference/tmux_window-kill-1/
-[api-kill-session]: https://libtmux.org/en/erlang/latest/reference/tmux_session-kill-1/
-[api-option-set]: https://libtmux.org/en/erlang/latest/reference/tmux_option-set-3/
-[api-option-get]: https://libtmux.org/en/erlang/latest/reference/tmux_option-get-3/
-[api-hook-set]: https://libtmux.org/en/erlang/latest/reference/tmux_hook-set-3/
-[api-hook-get]: https://libtmux.org/en/erlang/latest/reference/tmux_hook-get-3/
+[api-explain]: https://libtmux.org/erlang/reference/tmux_query-explain-1/
+[api-pushdown]: https://libtmux.org/erlang/reference/tmux_query-pushdown-2/
+[api-sequence]: https://libtmux.org/erlang/reference/tmux_command-sequence-1/
+[api-get-many]: https://libtmux.org/erlang/reference/tmux_option-get_many-3/
+[api-attach]: https://libtmux.org/erlang/reference/tmux_control-attach-3/
+[api-send-text]: https://libtmux.org/erlang/reference/tmux_pane-send_text-2/
+[api-send-keys]: https://libtmux.org/erlang/reference/tmux_pane-send_keys-2/
+[api-capture]: https://libtmux.org/erlang/reference/tmux_pane-capture-2/
+[api-kill-pane]: https://libtmux.org/erlang/reference/tmux_pane-kill-1/
+[api-kill-window]: https://libtmux.org/erlang/reference/tmux_window-kill-1/
+[api-kill-session]: https://libtmux.org/erlang/reference/tmux_session-kill-1/
+[api-option-set]: https://libtmux.org/erlang/reference/tmux_option-set-3/
+[api-option-get]: https://libtmux.org/erlang/reference/tmux_option-get-3/
+[api-hook-set]: https://libtmux.org/erlang/reference/tmux_hook-set-3/
+[api-hook-get]: https://libtmux.org/erlang/reference/tmux_hook-get-3/
