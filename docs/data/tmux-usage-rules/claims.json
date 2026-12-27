@@ -1,0 +1,1125 @@
+[
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:snapshot/1",
+    "command": "list-sessions",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= capture(Server, Options, none)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(session) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "snapshot(Server) -> snapshot(Server, #{})."
+        ],
+        "in": "tmux_server:snapshot/1"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:snapshot/1",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= capture(Server, Options, none)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(window) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{window_active}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "snapshot(Server) -> snapshot(Server, #{})."
+        ],
+        "in": "tmux_server:snapshot/1"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:snapshot/1",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= capture(Server, Options, none)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(pane) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{pane_id}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "snapshot(Server) -> snapshot(Server, #{})."
+        ],
+        "in": "tmux_server:snapshot/1"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:snapshot/2",
+    "command": "list-sessions",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= capture(Server, Options, none)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(session) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "snapshot(Server, Options) -> tmux_observe:snapshot(Server, Options)."
+        ],
+        "in": "tmux_server:snapshot/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:snapshot/2",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= capture(Server, Options, none)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(window) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{window_active}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "snapshot(Server, Options) -> tmux_observe:snapshot(Server, Options)."
+        ],
+        "in": "tmux_server:snapshot/2"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:snapshot/2",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= capture(Server, Options, none)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(pane) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{pane_id}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "snapshot(Server, Options) -> tmux_observe:snapshot(Server, Options)."
+        ],
+        "in": "tmux_server:snapshot/2"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_query:fetch/1",
+    "command": "list-sessions",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "case tmux_observe:query(Server, RunPlan, Options) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(session) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "fetch(Query) -> fetch(Query, #{})."
+        ],
+        "in": "tmux_query:fetch/1"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_query:fetch/1",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "case tmux_observe:query(Server, RunPlan, Options) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(window) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{window_active}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "fetch(Query) -> fetch(Query, #{})."
+        ],
+        "in": "tmux_query:fetch/1"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_query:fetch/1",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "case tmux_observe:query(Server, RunPlan, Options) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(pane) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{pane_id}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "fetch(Query) -> fetch(Query, #{})."
+        ],
+        "in": "tmux_query:fetch/1"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_query:fetch/2",
+    "command": "list-sessions",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "case tmux_observe:query(Server, RunPlan, Options) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(session) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "fetch(Query, Options) when is_map(Options) ->"
+        ],
+        "in": "tmux_query:fetch/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_query:fetch/2",
+    "command": "list-windows",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "case tmux_observe:query(Server, RunPlan, Options) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(window) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{window_active}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "fetch(Query, Options) when is_map(Options) ->"
+        ],
+        "in": "tmux_query:fetch/2"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_query:fetch/2",
+    "command": "list-panes",
+    "scope": "server",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= command(Name, Args ++ FilterArgs"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(Entity),"
+        ],
+        "within": "scan/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "?= spine(State0)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "case tmux_observe:query(Server, RunPlan, Options) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "scan_spec(pane) ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "args => [<<\"-a\">>], format => <<\"#{session_id}\\t#{window_id}\\t#{window_index}\\t#{pane_id}"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_query.erl",
+        "has": [
+          "fetch(Query, Options) when is_map(Options) ->"
+        ],
+        "in": "tmux_query:fetch/2"
+      }
+    ],
+    "when": "the server has a session"
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_pane:join/3",
+    "command": "join-pane",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "tmux_target:run(Server, Command, Flags ++"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "join(Source, Destination, Options) -> relocate(<<\"join-pane\">>, Source, Destination, Options)."
+        ],
+        "in": "tmux_pane:join/3"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_pane:move/3",
+    "command": "move-pane",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "tmux_target:run(Server, Command, Flags ++"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "move(Source, Destination, Options) -> relocate(<<\"move-pane\">>, Source, Destination, Options)."
+        ],
+        "in": "tmux_pane:move/3"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_window_link:link/3",
+    "command": "link-window",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_window_link.erl",
+        "has": [
+          "tmux_target:run(Server, Command, Flags ++"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_window_link.erl",
+        "has": [
+          "link(Link, Session, Options) -> place(<<\"link-window\">>, Link, Session, Options)."
+        ],
+        "in": "tmux_window_link:link/3"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_window_link:move/3",
+    "command": "move-window",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_window_link.erl",
+        "has": [
+          "tmux_target:run(Server, Command, Flags ++"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_window_link.erl",
+        "has": [
+          "move(Link, Session, Options) -> place(<<\"move-window\">>, Link, Session, Options)."
+        ],
+        "in": "tmux_window_link:move/3"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_session:rename/2",
+    "command": "rename-session",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_session.erl",
+        "has": [
+          "tmux_target:execute(Command)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_session.erl",
+        "has": [
+          "tmux_command:generated(session_rename,"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_command.erl",
+        "has": [
+          "session_rename ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_target.erl",
+        "has": [
+          "classify(tmux_server:command(Server, Validated, #{}))"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_session.erl",
+        "has": [
+          "rename(Session, Name) ->"
+        ],
+        "in": "tmux_session:rename/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_pane:resize/2",
+    "command": "resize-pane",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "tmux_target:execute(Command)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "tmux_command:generated(pane_resize,"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_command.erl",
+        "has": [
+          "pane_resize ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_target.erl",
+        "has": [
+          "classify(tmux_server:command(Server, Validated, #{}))"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "resize(Pane, Options) ->"
+        ],
+        "in": "tmux_pane:resize/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_key:bind/3",
+    "command": "bind-key",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_key.erl",
+        "has": [
+          "tmux_target:run(Server, <<\"bind-key\">>"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_key.erl",
+        "has": [
+          "bind(Server, Key, Commands) -> bind(Server, Key, Commands, #{})."
+        ],
+        "in": "tmux_key:bind/3"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_key:unbind/2",
+    "command": "unbind-key",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_key.erl",
+        "has": [
+          "tmux_target:run(Server, <<\"unbind-key\">>, Flags ++"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_key.erl",
+        "has": [
+          "unbind(Server, Key) -> unbind(Server, Key, #{})."
+        ],
+        "in": "tmux_key:unbind/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_option:set/3",
+    "command": "set-option",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_option.erl",
+        "has": [
+          "tmux_target:run(Server, <<\"set-option\">>,"
+        ],
+        "within": "set/4"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_option.erl",
+        "has": [
+          "set(Scope, Key, Value) -> set(Scope, Key, Value, #{})."
+        ],
+        "in": "tmux_option:set/3"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_option:get_many/3",
+    "command": "show-options",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_option_batch.erl",
+        "has": [
+          "tmux_command:raw(<<\"show-options\">>,"
+        ],
+        "within": "rows/7"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_option_batch.erl",
+        "has": [
+          "{ok, Server, Rows, Commands} ?= rows(Scopes, Name, Flags, none, 1, [], []),"
+        ],
+        "within": "prepare/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_option.erl",
+        "has": [
+          "tmux_option_batch:prepare(Scopes, Name, Flags),"
+        ],
+        "in": "tmux_option:get_many/3"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_buffer:show/2",
+    "command": "show-buffer",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_buffer.erl",
+        "has": [
+          "?= run(Server, <<\"show-buffer\">>"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_buffer.erl",
+        "has": [
+          "show(Server, Buffer) -> show(Server, Buffer, #{})."
+        ],
+        "in": "tmux_buffer:show/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:start_owned/1",
+    "command": "start-server",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_owned_server.erl",
+        "has": [
+          "case tmux_transport:start_channel(maps:get(executable, Config), Args,"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_owned_server.erl",
+        "has": [
+          "<<\"start-server\">>, <<\";\">>"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "start_owned(Options) -> tmux_owned_server:start(Options)."
+        ],
+        "in": "tmux_server:start_owned/1"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_window:resize/2",
+    "command": "resize-window",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_window.erl",
+        "has": [
+          "tmux_target:execute(Command)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_window.erl",
+        "has": [
+          "tmux_command:generated(window_resize,"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_command.erl",
+        "has": [
+          "window_resize ->"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_target.erl",
+        "has": [
+          "classify(tmux_server:command(Server, Validated, #{}))"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_window.erl",
+        "has": [
+          "resize(Window, Options) ->"
+        ],
+        "in": "tmux_window:resize/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_server:kill/1",
+    "command": "kill-server",
+    "scope": null,
+    "why": "The endpoint owner builds `kill-server` inside an `if-shell -F` guard that refuses a daemon whose PID differs from the captured one; `kill/1` sends that command through `command/3`.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "case command(Server, Command, #{max_stdout => 128, max_stderr => 4096}) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "{ok, Command, Rejected} ?= server_request(Server, kill_command, 900),"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "false -> kill_command(Config)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "{ok, Kill} = tmux_command:raw(<<\"kill-server\">>, []),"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "{ok, Command} = tmux_command:raw(<<\"if-shell\">>,"
+        ],
+        "within": "kill_command/1"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "kill(Server) ->"
+        ],
+        "in": "tmux_server:kill/1"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_pane:wait_exit/2",
+    "command": "display-message",
+    "scope": null,
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "{ok, #{stdout := Output}} ?= tmux_target:run(Server, <<\"display-message\">>,"
+        ],
+        "within": "exit_state/2"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "{ok, State, Generation} ?= exit_state(Server, Target),"
+        ],
+        "within": "wait_exit/3"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "wait_exit(Pane, Options) -> wait_exit(Pane, Options, none)."
+        ],
+        "in": "tmux_pane:wait_exit/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_pane:wait_exit/2",
+    "command": "set-hook",
+    "scope": null,
+    "conditional": true,
+    "when": "the pane is still running",
+    "why": "On a daemon without native exit events, the exit owner installs a pane-died hook that signals its wait-for channel.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane_exit_owner.erl",
+        "has": [
+          "{ok, _} ?= tmux_target:submit(Server, Sequence, #{deadline_ms => 900}),"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane_exit_owner.erl",
+        "has": [
+          "{ok, Sequence} ?= tmux_command:sequence([Set, Check]),"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane_exit_owner.erl",
+        "has": [
+          "{ok, Set} ?= tmux_command:raw(<<\"set-hook\">>,"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "{ok, Owner, Operation} ?= tmux_pane_exit_owner:start(Server, Target, Deadline, Tty),"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "awaiting_exit -> await_exit(Server, Target, Deadline, Start, Generation)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "wait_exit(Pane, Options) -> wait_exit(Pane, Options, none)."
+        ],
+        "in": "tmux_pane:wait_exit/2"
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "symbol": "tmux_pane:wait_exit/2",
+    "command": "wait-for",
+    "scope": null,
+    "conditional": true,
+    "when": "the pane is still running",
+    "why": "The exit owner waits on a native pane-died event where tmux has one, and on its own wait-for channel otherwise.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane_exit_owner.erl",
+        "has": [
+          "case tmux_operation:start(Server, Wait, #{deadline_ms => Deadline}) of"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane_exit_owner.erl",
+        "has": [
+          "false -> tmux_command:wait_for(Channel, wait)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane_exit_owner.erl",
+        "has": [
+          "tmux_command:raw(<<\"wait-for\">>,"
+        ],
+        "within": "wait_command/1"
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "{ok, Owner, Operation} ?= tmux_pane_exit_owner:start(Server, Target, Deadline, Tty),"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "awaiting_exit -> await_exit(Server, Target, Deadline, Start, Generation)"
+        ]
+      },
+      {
+        "at": "apps/libtmux_erlang/src/tmux_pane.erl",
+        "has": [
+          "wait_exit(Pane, Options) -> wait_exit(Pane, Options, none)."
+        ],
+        "in": "tmux_pane:wait_exit/2"
+      }
+    ]
+  }
+]

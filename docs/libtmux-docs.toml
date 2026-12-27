@@ -1,0 +1,84 @@
+schema = 1
+
+[ports.erlang]
+# capabilities.json names the error as an atom, which the API reference does not list.
+capabilityPage = false
+projectName = "libtmux-erlang"
+logoLanguage = "erlang"
+shortName = "Erl"
+name = "Erlang"
+language = "Erlang"
+packageName = "libtmux_erlang"
+repo = "libtmux/libtmux-erlang"
+checkout = "~/work/libtmux/libtmux-erlang"
+worktree = "~/work/libtmux/libtmux-erlang-docs-site"
+tagGrammar = "semver"
+renderer = "astro"
+generator = "OTP documentation chunks and native typespecs"
+installNote = "Add libtmux_erlang to your application dependencies and start it with application:ensure_all_started/1. Native records are experimental in OTP 29. The Git alternative selects the core application from its umbrella repository with a subdirectory."
+
+[ports.erlang.docsDispatch]
+workflow = "docs.yml"
+
+[ports.erlang.productAvailability]
+workspace = "excluded"
+mcp = "excluded"
+
+[ports.erlang.source]
+path = "apps/libtmux_erlang"
+ref = "master"
+
+[[ports.erlang.installs]]
+label = "Rebar3 (Hex)"
+target = "rebar.config"
+filename = "rebar.config"
+lang = "erlang"
+code = "{deps, [{libtmux_erlang, \"{version}\"}]}."
+note = "Merge this deps entry into rebar.config. Requires Erlang/OTP 29.1.2, Rebar3 3.28.0, Linux, tmux 3.3a–3.8, make and a C11 compiler. The API is still developing, so the entry pins an exact version. Commit rebar.lock to retain the resolved package checksum."
+
+[[ports.erlang.installs.additionalBlocks]]
+lang = "console"
+code = "rebar3 compile"
+
+[[ports.erlang.installs]]
+label = "Rebar3 (Git)"
+target = "rebar.config"
+filename = "rebar.config"
+lang = "erlang"
+code = '''
+{deps, [
+    {libtmux_erlang, {git_subdir,
+        "https://github.com/libtmux/libtmux-erlang.git",
+        {ref, {revision}}, "apps/libtmux_erlang"}}
+]}.'''
+note = "Installs the documented source revision instead of the Hex release. Merge this deps entry into rebar.config. Commit rebar.lock to retain the resolved Git revision."
+
+[[ports.erlang.installs.additionalBlocks]]
+lang = "console"
+code = "rebar3 compile"
+
+[ports.erlang.registry]
+name = "Hex"
+url = "https://hex.pm/packages/libtmux_erlang"
+icon = "hex"
+
+[ports.erlang.initProject]
+code = "rebar3 new lib tmux_example && cd tmux_example"
+lang = "console"
+
+[ports.erlang.installForms.release]
+code = "{deps, [{libtmux_erlang, \"{version}\"}]}."
+lang = "erlang"
+
+[ports.erlang.installForms.prerelease]
+code = "{deps, [{libtmux_erlang, \"{version}\"}]}."
+lang = "erlang"
+
+[ports.erlang.installForms.git]
+code = '''
+{deps, [
+    {libtmux_erlang, {git_subdir,
+        "https://github.com/libtmux/libtmux-erlang.git",
+        {ref, "master"}, "apps/libtmux_erlang"}}
+]}.'''
+lang = "erlang"

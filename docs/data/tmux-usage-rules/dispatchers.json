@@ -1,0 +1,560 @@
+[
+  {
+    "port": "erlang",
+    "name": "tmux_target:run/3",
+    "why": "Validates and executes a named tmux command through the endpoint operation owner.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_target.erl",
+        "has": [
+          "run(Server, Name, Args) ->"
+        ],
+        "reaches": [
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl",
+            "has": [
+              "run(Server, Name, Args, #{})."
+            ],
+            "calls": "run/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl:90",
+            "has": [
+              "classify(tmux_server:command(Server, Command, Options))"
+            ],
+            "calls": "command/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_operation:start(Server, Command, Options) of"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_operation.erl",
+            "has": [
+              "handle(tmux_server:submit(Server, Command, Options))."
+            ],
+            "calls": "submit/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms())."
+            ],
+            "calls": "submit/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "tmux_admission:deliver(Admission, Lease, Bytes, Packed)"
+            ],
+            "leads": "start_stage/4",
+            "why": "Admission delivers the packed command to the endpoint owner. Its scheduler validates the lease and identity preflight, then starts the command stage with the stored argv; this process-message boundary is not a direct call edge."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_transport:start(maps:get(executable, Config)"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, make_ref())."
+            ],
+            "calls": "start/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, oneshot, ChildId)."
+            ],
+            "calls": "start/5"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "case supervisor:start_child(tmux_sup, Child)"
+            ],
+            "leads": "launch/2",
+            "why": "The OTP child spec starts the transport owner; init schedules its launch continuation, whose handle_continue calls launch/2 with the validated executable and argv."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "try open_port({spawn_executable, Helper}"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "name": "tmux_target:run/4",
+    "why": "Builds a validated tmux command and awaits its owned one-shot execution.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_target.erl",
+        "has": [
+          "run(Server, Name, Args, Options) ->"
+        ],
+        "reaches": [
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl:90",
+            "has": [
+              "classify(tmux_server:command(Server, Command, Options))"
+            ],
+            "calls": "command/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_operation:start(Server, Command, Options) of"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_operation.erl",
+            "has": [
+              "handle(tmux_server:submit(Server, Command, Options))."
+            ],
+            "calls": "submit/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms())."
+            ],
+            "calls": "submit/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "tmux_admission:deliver(Admission, Lease, Bytes, Packed)"
+            ],
+            "leads": "start_stage/4",
+            "why": "Admission delivers the packed command to the endpoint owner. Its scheduler validates the lease and identity preflight, then starts the command stage with the stored argv; this process-message boundary is not a direct call edge."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_transport:start(maps:get(executable, Config)"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, make_ref())."
+            ],
+            "calls": "start/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, oneshot, ChildId)."
+            ],
+            "calls": "start/5"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "case supervisor:start_child(tmux_sup, Child)"
+            ],
+            "leads": "launch/2",
+            "why": "The OTP child spec starts the transport owner; init schedules its launch continuation, whose handle_continue calls launch/2 with the validated executable and argv."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "try open_port({spawn_executable, Helper}"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "name": "tmux_target:act/4",
+    "why": "Resolves the captured target and sends the named command with its stable target selector.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_target.erl",
+        "has": [
+          "act(Entity, Row, Name, Args) ->"
+        ],
+        "reaches": [
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl",
+            "has": [
+              "run(Server, Name, [<<\"-t\">>, Target, <<\"--\">> | Args])"
+            ],
+            "calls": "run/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl",
+            "has": [
+              "run(Server, Name, Args, #{})."
+            ],
+            "calls": "run/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl:90",
+            "has": [
+              "classify(tmux_server:command(Server, Command, Options))"
+            ],
+            "calls": "command/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_operation:start(Server, Command, Options) of"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_operation.erl",
+            "has": [
+              "handle(tmux_server:submit(Server, Command, Options))."
+            ],
+            "calls": "submit/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms())."
+            ],
+            "calls": "submit/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "tmux_admission:deliver(Admission, Lease, Bytes, Packed)"
+            ],
+            "leads": "start_stage/4",
+            "why": "Admission delivers the packed command to the endpoint owner. Its scheduler validates the lease and identity preflight, then starts the command stage with the stored argv; this process-message boundary is not a direct call edge."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_transport:start(maps:get(executable, Config)"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, make_ref())."
+            ],
+            "calls": "start/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, oneshot, ChildId)."
+            ],
+            "calls": "start/5"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "case supervisor:start_child(tmux_sup, Child)"
+            ],
+            "leads": "launch/2",
+            "why": "The OTP child spec starts the transport owner; init schedules its launch continuation, whose handle_continue calls launch/2 with the validated executable and argv."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "try open_port({spawn_executable, Helper}"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "name": "tmux_server:command/3",
+    "why": "Submits a validated command and awaits its owned operation.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_server.erl",
+        "has": [
+          "command(Server, Command, Options) ->"
+        ],
+        "reaches": [
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_operation:start(Server, Command, Options) of"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_operation.erl",
+            "has": [
+              "handle(tmux_server:submit(Server, Command, Options))."
+            ],
+            "calls": "submit/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms())."
+            ],
+            "calls": "submit/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "tmux_admission:deliver(Admission, Lease, Bytes, Packed)"
+            ],
+            "leads": "start_stage/4",
+            "why": "Admission delivers the packed command to the endpoint owner. Its scheduler validates the lease and identity preflight, then starts the command stage with the stored argv; this process-message boundary is not a direct call edge."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_transport:start(maps:get(executable, Config)"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, make_ref())."
+            ],
+            "calls": "start/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, oneshot, ChildId)."
+            ],
+            "calls": "start/5"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "case supervisor:start_child(tmux_sup, Child)"
+            ],
+            "leads": "launch/2",
+            "why": "The OTP child spec starts the transport owner; init schedules its launch continuation, whose handle_continue calls launch/2 with the validated executable and argv."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "try open_port({spawn_executable, Helper}"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "name": "tmux_observe:command/3",
+    "why": "Executes a bounded observation command and records its returned bytes and capture interval.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+        "has": [
+          "command(Name, Args, #{server := Server"
+        ],
+        "reaches": [
+          {
+            "at": "apps/libtmux_erlang/src/tmux_observe.erl",
+            "has": [
+              "?= tmux_target:run(Server, Name, Args,"
+            ],
+            "calls": "run/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl:90",
+            "has": [
+              "classify(tmux_server:command(Server, Command, Options))"
+            ],
+            "calls": "command/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_operation:start(Server, Command, Options) of"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_operation.erl",
+            "has": [
+              "handle(tmux_server:submit(Server, Command, Options))."
+            ],
+            "calls": "submit/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms())."
+            ],
+            "calls": "submit/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "tmux_admission:deliver(Admission, Lease, Bytes, Packed)"
+            ],
+            "leads": "start_stage/4",
+            "why": "Admission delivers the packed command to the endpoint owner. Its scheduler validates the lease and identity preflight, then starts the command stage with the stored argv; this process-message boundary is not a direct call edge."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_transport:start(maps:get(executable, Config)"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, make_ref())."
+            ],
+            "calls": "start/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, oneshot, ChildId)."
+            ],
+            "calls": "start/5"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "case supervisor:start_child(tmux_sup, Child)"
+            ],
+            "leads": "launch/2",
+            "why": "The OTP child spec starts the transport owner; init schedules its launch continuation, whose handle_continue calls launch/2 with the validated executable and argv."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "try open_port({spawn_executable, Helper}"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "name": "tmux_command:raw/2",
+    "kind": "builder",
+    "why": "Validates and returns a command value without performing I/O.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_command.erl",
+        "has": [
+          "raw(Name, Arguments) ->"
+        ]
+      }
+    ]
+  },
+  {
+    "port": "erlang",
+    "name": "tmux_buffer:run/4",
+    "why": "Forwards a validated buffer operation to the owned tmux executor and classifies missing-buffer errors.",
+    "evidence": [
+      {
+        "at": "apps/libtmux_erlang/src/tmux_buffer.erl",
+        "has": [
+          "run(Server, Name, Args, Options) ->"
+        ],
+        "reaches": [
+          {
+            "at": "apps/libtmux_erlang/src/tmux_buffer.erl",
+            "has": [
+              "case tmux_target:run(Server, Name, Args, Options) of"
+            ],
+            "calls": "run/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_target.erl:90",
+            "has": [
+              "classify(tmux_server:command(Server, Command, Options))"
+            ],
+            "calls": "command/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_operation:start(Server, Command, Options) of"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_operation.erl",
+            "has": [
+              "handle(tmux_server:submit(Server, Command, Options))."
+            ],
+            "calls": "submit/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms())."
+            ],
+            "calls": "submit/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "tmux_admission:deliver(Admission, Lease, Bytes, Packed)"
+            ],
+            "leads": "start_stage/4",
+            "why": "Admission delivers the packed command to the endpoint owner. Its scheduler validates the lease and identity preflight, then starts the command stage with the stored argv; this process-message boundary is not a direct call edge."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_server.erl",
+            "has": [
+              "case tmux_transport:start(maps:get(executable, Config)"
+            ],
+            "calls": "start/3"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, make_ref())."
+            ],
+            "calls": "start/4"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "start(Executable, Arguments, Options, oneshot, ChildId)."
+            ],
+            "calls": "start/5"
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "case supervisor:start_child(tmux_sup, Child)"
+            ],
+            "leads": "launch/2",
+            "why": "The OTP child spec starts the transport owner; init schedules its launch continuation, whose handle_continue calls launch/2 with the validated executable and argv."
+          },
+          {
+            "at": "apps/libtmux_erlang/src/tmux_transport.erl",
+            "has": [
+              "try open_port({spawn_executable, Helper}"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]
