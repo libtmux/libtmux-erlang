@@ -30,6 +30,14 @@ The pure model checks do not start tmux. Live integration checks must use
 owned sockets and prove cleanup. Selecting a toolchain does not establish
 runtime compatibility.
 
+To install specific tmux versions (`3.0a`-`3.8`, `preview`, or git refs)
+locally for matrix or daemon-floor testing with mise, use
+[libtmux/mise-tmux](https://github.com/libtmux/mise-tmux) (`v0.1.0`):
+
+```console
+$ mise use vfox:libtmux/mise-tmux@3.8
+```
+
 ## Current checks
 
 Run a focused EUnit module after changing its critical behavior:
@@ -106,9 +114,9 @@ The restricted ASCII regex dialect has a separate
 are test-only tools; the core remains OTP-only. The mid loop checks fixture
 drift, while CI runs matching against PCRE2, JavaScript and Rust regex.
 
-[CI source builds](../tools/ci/README.md) explains the tmux matrix, the shared
-build action and separate PropEr profile. Both the local runner and CI use
-the Erlang and Rebar3 tools on `PATH`.
+[CI source builds](../tools/ci/README.md) explains the tmux matrix, the
+`libtmux/setup-tmux` action and separate PropEr profile. Both the local runner
+and CI use the Erlang and Rebar3 tools on `PATH`.
 
 Edit schema/entities.json, then regenerate the native records and registry:
 
