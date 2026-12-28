@@ -1,0 +1,14 @@
+{
+  "repo": "libtmux/libtmux-erlang",
+  "revision": "f58010bff2a31de71d0f2f433bf9bdad9b4d65ad",
+  "distributions": [
+    {
+      "name": "libtmux_erlang",
+      "version": "0.0.3",
+      "manifest": "apps/libtmux_erlang/src/libtmux_erlang.app.src",
+      "repo": "libtmux/libtmux-erlang",
+      "revision": "f58010bff2a31de71d0f2f433bf9bdad9b4d65ad"
+    }
+  ],
+  "units": []
+}
