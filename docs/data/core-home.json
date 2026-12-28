@@ -1,0 +1,25 @@
+{
+  "objects": {
+    "server": "t:tmux_server:t/0",
+    "session": "#tmux_model:session{}",
+    "window": "#tmux_model:window{}",
+    "pane": "#tmux_model:pane{}"
+  },
+  "capabilities": {
+    "objects": "#tmux_model:pane{}",
+    "ids": "t:tmux_model:pane_id/0",
+    "queries": "tmux_filter",
+    "errors": "t:tmux_operation:failure/0",
+    "servers": "tmux_server:open/1",
+    "traversal": "tmux_snapshot:panes/1",
+    "send-keys": "tmux_pane:send_keys/2",
+    "capture": "tmux_pane:capture/2",
+    "argv": "tmux_command",
+    "version-gate": "tmux_capability",
+    "test-fixtures": "tmux_server:start_owned/1",
+    "async": "tmux_operation"
+  },
+  "objectDescriptions": {
+    "window": "A physical tmux window; session membership uses window links"
+  }
+}
