@@ -51,7 +51,7 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
-      - uses: libtmux/docs@7ee32071364d87e55d5c09785398fb12f4ad831f
+      - uses: libtmux/docs@1177f1b942a35532441488bc0e1bc52139681353
         with:
           port: erlang
           prepare: |
