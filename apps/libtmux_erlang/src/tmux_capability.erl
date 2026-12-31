@@ -38,6 +38,7 @@ The error `require/2` returns for a daemon older than a feature's minimum.
 `required` and `minimum` hold that release and `found` holds the daemon's.
 An operation that refuses for the same reason can add keys of its own.
 """.
+-doc #{since => <<"0.0.4">>}.
 -type refusal() :: #{code := unsupported_capability, capability := feature(),
     minimum := binary(), found := binary(), required := binary(), hint := binary(),
     atom() => term()}.
