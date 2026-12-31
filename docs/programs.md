@@ -21,7 +21,8 @@ Result = tmux_program:run(Executable, Argv, #{height => 4}),
 
 The rendered screen starts with `build; #{pane_id}`. The result records
 `{status, 0}` and confirmed cleanup. A nonzero exit can also have a complete
-capture. A signal is returned as `{signal, Signal}`.
+capture. A signal is returned as `{signal, Signal}`. This program exits right
+after writing, so [the end of its output can be missing](#capture-and-cleanup).
 
 From the checkout, compile the core and run [the example](../examples/program_demo.erl).
 
@@ -81,6 +82,20 @@ and standard error share the PTY. Wrapping, erasure and overwrites affect
 what the terminal retains. `history.collected` counts history lines tmux
 discarded. `pending_bytes` counts bytes left in incomplete escape sequences.
 Read the history generation alongside its counters.
+
+The screen is what tmux had read from the program's terminal when it closed
+it. When a program exits right after writing, the end of its output can be
+missing, while the exit status or signal is exact. tmux
+[marks the pane exited when it collects the program](https://github.com/tmux/tmux/blob/3.8/server.c#L489-L515)
+and [closes the terminal unless it then sees bytes pending there](https://github.com/tmux/tmux/blob/3.8/window.c#L494-L516).
+
+On tmux 3.8 the same exit can also end the run with `deadline` after
+`deadline_ms`, with no exit status. tmux keeps the pane alive while output is
+unread at its program's exit, until the terminal closes, and this library
+holds the terminal open until cleanup.
+[Issue 76](https://github.com/libtmux/libtmux-erlang/issues/76) tracks it.
+Keep a program running until its last output is on the screen when a caller
+reads that output or needs the exit of a program that prints a lot.
 
 | Option | Default |
 | --- | --- |

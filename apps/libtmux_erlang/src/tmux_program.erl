@@ -11,6 +11,10 @@ with `tmux_capability:describe/1` and the feature `program_owned`.
 to send input, wait from more than one process or request an early stop.
 The caller that starts the program owns its lifetime.
 
+The screen in a result is what tmux had read from the program's terminal when
+it closed it. When a program exits right after writing, the end of its output
+can be missing, while the exit status or signal is exact.
+
 See [Run a program in a private terminal](programs.md) for an executable
 example, capture limits and cleanup recovery.
 """.
@@ -30,7 +34,11 @@ example, capture limits and cleanup recovery.
 -type history() :: #{size := non_neg_integer(), limit := non_neg_integer(),
     added := non_neg_integer(), collected := non_neg_integer(), generation := non_neg_integer()}.
 
--doc "The verified application exit, rendered terminal bytes and cleanup receipt.".
+-doc """
+The verified application exit, rendered terminal bytes and cleanup receipt.
+`screen` can lack the end of the output of a program that exits right after
+writing.
+""".
 -type capture() :: #{exit := tmux_pane:exit(), screen := binary(), encoding := terminal_bytes,
     history := history(), pending_bytes := non_neg_integer(), cleanup := complete}.
 
