@@ -64,6 +64,9 @@
   its start lock or an unused socket behind; cleanup stayed incomplete, no retry
   could finish it, and a `tmux_program` run kept its slot. Both files are now
   removed. A socket that another process serves is kept.
+- Return `program_generation_changed` when another client empties a program's
+  pane with `respawn-pane -k -E` on tmux 3.8. The run returned `{ok, _}` with
+  the text that the other client had put there as the program's screen.
 
 ## 0.0.3 - 2026-11-22
 
