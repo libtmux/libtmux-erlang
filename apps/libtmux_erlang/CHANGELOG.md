@@ -48,6 +48,18 @@
   holds a full default terminal of one-byte characters. A screen between the
   two sizes is now returned where it was `output_limit`. Pass
   `max_bytes => 65536` to keep the earlier limit.
+- Return the exit status or signal of a program that ends while tmux still has
+  output to read. From tmux 3.7 tmux keeps such a pane alive until its terminal
+  closes, and `tmux_program:run/3` and `tmux_pane:wait_exit/2` hold that
+  terminal. Both used their whole deadline, then returned `deadline` or
+  `exit_status_unavailable`. The pane that `wait_exit/2` returns can now have
+  `dead => false`.
+- Report a pane that is removed or respawned while `tmux_program:run/3` or
+  `tmux_pane:wait_exit/2` waits, in place of waiting for the deadline first. A
+  run whose pane is removed returns `target_gone`; it returned `deadline`.
+- Give each read of the pane the time the deadline of `tmux_program:run/3` or
+  `tmux_pane:wait_exit/2` has left. Each had 2,500 ms, so a slow host could
+  fail a run in its setup or lose an exit that tmux had recorded.
 
 ## 0.0.3 - 2026-11-22
 
