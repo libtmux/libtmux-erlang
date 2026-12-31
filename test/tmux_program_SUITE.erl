@@ -6,7 +6,8 @@
          running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1,
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
          default_capture/1, unread_output/1, replaced_unread_output/1,
-         writing_descendant/1, removed_pane/1, closed_terminal/1, cut_start/1]).
+         writing_descendant/1, removed_pane/1, closed_terminal/1, cut_start/1,
+         emptied_pane/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
 %% answers the cursor position request after it has read what came before.
@@ -22,7 +23,8 @@ groups() ->
                      descendant_retirement, capture_limits, replaced_capture,
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup, unread_output, replaced_unread_output,
-                     writing_descendant, removed_pane, closed_terminal, cut_start]}].
+                     writing_descendant, removed_pane, closed_terminal, cut_start,
+                     emptied_pane]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -665,6 +667,32 @@ slow_setup(Config) ->
                 {Step, tmux_program:run(Fixture, Argv, #{deadline_ms => 60000})}
         end)
     end, ["-V", "start-server", "wait-for", "display-message"]).
+
+%% respawn-pane -E ends the program and leaves its pane empty, with the same ID
+%% and terminal, for text from any client. The second run ends its client at the byte limit.
+emptied_pane(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    lists:foreach(fun(Options) ->
+        {ok, {program, Controller, _, _} = Program} = tmux_program:start(Executable,
+            [<<"/bin/sh">>, <<"-c">>, <<"printf 'original\\n'; IFS= read -r line">>], Options),
+        try
+            {ok, #{state := released}} = tmux_program:await_started(Program, infinity),
+            #{worker := Worker, target := #{server := Server, pane := Pane}} =
+                sys:get_state(Controller),
+            Id = tmux_model:get(id, Pane),
+            true = erlang:suspend_process(Worker),
+            {ok, _} = tmux_target:run(Server, <<"respawn-pane">>,
+                                      [<<"-k">>, <<"-E">>, <<"-t">>, Id]),
+            {ok, Input} = tmux_command:raw(<<"display-message">>, [<<"-I">>, <<"-t">>, Id]),
+            Other = binary:copy(<<"other\n">>, 100),
+            {ok, _} = tmux_server:command(Server, Input, #{stdin => Other}),
+            await_pane_state(Server, Id, <<"1|\n">>),
+            true = erlang:resume_process(Worker),
+            {Options, {error, #{code := program_generation_changed, cleanup := complete}}} =
+                {Options, tmux_program:await(Program, infinity)}
+        after retire_program(Program)
+        end
+    end, [#{}, #{max_bytes => 8}]).
 
 %% A program that ignores SIGHUP and closes its terminal still runs. The run
 %% reports no exit for it, and a stop ends it.

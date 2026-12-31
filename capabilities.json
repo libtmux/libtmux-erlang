@@ -199,7 +199,8 @@
         {
           "command": "display-message",
           "flags": [
-            "-F"
+            "-F",
+            "-I"
           ]
         },
         {

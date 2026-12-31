@@ -330,10 +330,15 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
             [<<"-p">>, <<"-P">>, <<"-C">>, <<"-t">>, Id]),
         {ok, Display} ?= tmux_command:raw(<<"capture-pane">>,
             [<<"-p">>, <<"-t">>, Id, <<"-S">>, <<"-">>]),
-        {ok, Command} ?= tmux_command:sequence([Report, Read, Pending, Display]),
+        %% An emptied pane keeps its ID, its terminal and the exit of the program
+        %% that respawn-pane ended. tmux refuses input for every other pane, and
+        %% this client sends none.
+        {ok, Emptied} ?= tmux_command:raw(<<"display-message">>, [<<"-I">>, <<"-t">>, Id]),
+        {ok, Command} ?= tmux_command:sequence([Report, Read, Pending, Display, Emptied]),
         Capture = fun() ->
             maybe
                 {ok, Output} ?= capture_output(submit(Server, Command, Config, Limit + 4 * PendingLimit + 256)),
+                ok ?= check_emptied(Output, Server, Emptied, Config),
                 ok ?= held_terminal(Identity, Holder),
                 capture_result(Output, {Id, Daemon, Tty}, Outcome, Limit, PendingLimit)
             end
@@ -358,10 +363,21 @@ held_terminal(Identity, Pid) ->
         {error, _} -> {error, #{code => program_terminal_unavailable}}
     end.
 
-capture_output({ok, #{stdout := Output}}) -> {ok, {complete, Output}};
+%% The sequence ends with the check for an emptied pane, so it succeeds for one.
+capture_output({ok, _}) -> {error, #{code => program_generation_changed}};
+capture_output({error, #{code := command_error, stderr := <<"pane is not empty\n">>,
+                         stdout := Output}}) -> {ok, {complete, Output}};
 capture_output({error, #{code := output_limit, stream := stdout, stdout := Prefix}}) ->
     {ok, {limited, Prefix}};
 capture_output({error, Error}) -> {error, maps:remove(stdout, Error)}.
+
+%% A screen over the byte limit ends the client before the check.
+check_emptied({complete, _}, _, _, _) -> ok;
+check_emptied({limited, _}, Server, Emptied, Config) ->
+    maybe
+        {ok, _} ?= capture_output(submit(Server, Emptied, Config, 64)),
+        ok
+    end.
 
 capture_result({State, Output}, Target, Outcome, Limit, PendingLimit) ->
     maybe
