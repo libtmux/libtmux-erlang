@@ -13,7 +13,7 @@ start(Server, Target, Deadline, Tty) ->
         [self(), Server, Target, Deadline, Tty]}, restart => temporary, shutdown => 1000},
     try supervisor:start_child(tmux_sup, Child) of
         {ok, Pid} ->
-            try gen_server:call(Pid, ready, min(900, Deadline)) of
+            try gen_server:call(Pid, ready, Deadline) of
                 {ok, Operation} -> {ok, Pid, Operation};
                 {error, _} = Error -> release(Pid), Error
             catch
@@ -51,7 +51,7 @@ init({Owner, Server, Target, Deadline, Tty}) ->
     {ok, #{owner_monitor => monitor(process, Owner), server => Server, target => Target,
         deadline => Deadline, tty => Tty, hook => Hook, channel => <<"libtmux-exit-", Suffix/binary>>,
         holder => none, pin => none, operation => none, native => false,
-        ready_deadline => erlang:monotonic_time(millisecond) + min(900, Deadline),
+        ready_deadline => erlang:monotonic_time(millisecond) + Deadline,
         ready => none}, {continue, prepare}}.
 
 -spec handle_continue(prepare, map()) -> {noreply, map()}.
@@ -121,7 +121,7 @@ signal_on_exit(#{native := true, operation := Operation, ready_deadline := Until
     maybe
         {ok, _} ?= tmux_operation:await_started(Operation, Remaining),
         TimeLeft = max(0, Until - erlang:monotonic_time(millisecond)),
-        case tmux_operation:client_pid(Operation, TimeLeft) of
+        case tmux_operation:client_pid(Operation, min(900, TimeLeft)) of
             {ok, Pid} ->
                 Client = <<"client-", (integer_to_binary(Pid))/binary>>,
                 native_registered(Client, State);

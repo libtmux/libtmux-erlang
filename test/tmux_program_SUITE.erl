@@ -4,7 +4,7 @@
          end_per_group/2, version_gate/1, exit_results/1, capture_limits/1,
          replaced_capture/1, retained_slots/1, controller_crash/1, setup_retirement/1,
          running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1,
-         literal_argv/1, owned_exit/1, owned_cleanup/1]).
+         literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1]).
 
 %% Outer: the program cases exercise a private native tmux and real PTYs.
 all() -> [version_gate, {group, programs}].
@@ -13,7 +13,8 @@ groups() ->
     [{programs, [], [exit_results, literal_argv, owned_exit, owned_cleanup,
                      launch_environment, independent_waits,
                      descendant_retirement, capture_limits, replaced_capture,
-                     retained_slots, controller_crash, setup_retirement, running_stop]}].
+                     retained_slots, controller_crash, setup_retirement, running_stop,
+                     slow_setup]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -545,6 +546,20 @@ running_stop(Config) ->
     wait_exit(OwnerMonitor, Owned),
     {error, #{code := stale_server}} = tmux_identity:check(Identity, Daemon),
     {error, enoent} = file:read_link_info(Socket).
+
+%% Each setup step has the run's deadline, so a slow tmux still completes.
+slow_setup(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Fixture = compile_fixture(Config, "setup"),
+    Argv = [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>],
+    lists:foreach(fun(Step) ->
+        Env = [{"LIBTMUX_TEST_PROGRAM_REAL", binary_to_list(Executable)},
+               {"LIBTMUX_TEST_PROGRAM_SLOW", Step}],
+        with_env(Env, fun() ->
+            {Step, {ok, #{exit := {status, 7}, cleanup := complete}}} =
+                {Step, tmux_program:run(Fixture, Argv, #{})}
+        end)
+    end, ["-V", "start-server", "wait-for"]).
 
 await_cleanup_timeout(Program, Controller, Resource, Outcome) ->
     {ok, stop_requested} = tmux_program:stop(Program),

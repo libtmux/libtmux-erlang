@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 static void hold_pipe(int fd)
@@ -44,12 +45,18 @@ int main(int argc, char **argv)
         return puts(version) < 0 ? 65 : 0;
     const char *socket = NULL;
     const char *blocked = getenv("LIBTMUX_TEST_PROGRAM_BLOCK");
-    if (blocked == NULL)
+    const char *slow = getenv("LIBTMUX_TEST_PROGRAM_SLOW");
+    if (blocked == NULL && slow == NULL)
         blocked = "new-session";
     for (int index = 1; index < argc; index++) {
-        if (strcmp(argv[index], "-S") == 0 && index + 1 < argc)
+        if (slow != NULL && strcmp(argv[index], slow) == 0) {
+            /* Outlast a sub-second bound on one setup step. */
+            struct timespec delay = {.tv_sec = 1, .tv_nsec = 200000000};
+            while (nanosleep(&delay, &delay) < 0 && errno == EINTR)
+                ;
+        } else if (strcmp(argv[index], "-S") == 0 && index + 1 < argc)
             socket = argv[++index];
-        else if (strcmp(argv[index], blocked) == 0) {
+        else if (blocked != NULL && strcmp(argv[index], blocked) == 0) {
             const char *marker = getenv("LIBTMUX_TEST_PROGRAM_MARKER");
             if (marker != NULL) {
                 FILE *file = fopen(marker, "wx");

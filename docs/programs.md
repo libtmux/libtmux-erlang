@@ -97,6 +97,10 @@ by `max_bytes`. An `output_limit` result carries the verified exit, byte
 limit and history. Its `stream` is `stdout` for rendered capture or `pending`
 for incomplete terminal input.
 
+The tmux version check, the server start, the program's terminal hold and
+the registration of the exit wait each use the time `deadline_ms` has left,
+so a slow tmux uses more of the deadline and the run still completes.
+
 Eight slots per Erlang node cover active runs, completed results and native
 cleanup awaiting confirmation. Completed results expire after 60 seconds.
 Free a result sooner with `release/1`.

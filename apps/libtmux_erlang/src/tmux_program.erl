@@ -91,10 +91,10 @@ execute(#{executable := Executable} = Config, Context) ->
     maybe
         ok ?= require_client(Config, Context),
         {ok, TimeLeft} ?= remaining(Config),
-        Options = #{executable => Executable, startup_timeout_ms => min(TimeLeft, 900)},
+        Options = #{executable => Executable, startup_timeout_ms => TimeLeft},
         {ok, Ownership} ?= permit(allocate, Options, Config, Context),
         {ok, StartupTime} ?= remaining(Config),
-        {ok, Server, Ownership} ?= tmux_owned_server:await_ready(Ownership, min(StartupTime, 900)),
+        {ok, Server, Ownership} ?= tmux_owned_server:await_ready(Ownership, StartupTime),
         run_owned(Server, Config, Context)
     end.
 
@@ -165,7 +165,7 @@ require_client(#{executable := Executable} = Config, Context) ->
     maybe
         {ok, TimeLeft} ?= remaining(Config),
         {ok, #{exit_status := 0, stdout := Output}} ?=
-            permit(probe_version, {Executable, min(900, TimeLeft)}, Config, Context),
+            permit(probe_version, {Executable, TimeLeft}, Config, Context),
         {ok, Version} ?= tmux_version:parse(Output),
         tmux_capability:require(Version, program_owned)
     else
@@ -194,11 +194,10 @@ run_owned(Server, #{history_lines := History} = Config, Context) ->
 
 hold_terminal(#{tty := Tty} = Target, #{helper := Helper, deadline := Deadline} = Config,
               {_, Token} = Context) ->
-    ReadyBy = min(Deadline, now_ms() + 900),
     maybe
-        {ok, Startup} ?= remaining(#{deadline => ReadyBy}),
+        {ok, Startup} ?= remaining(Config),
         {ok, Holder} ?= permit(hold_terminal, {Helper, Tty, Startup}, Config, Context),
-        {ok, Pin} ?= await_terminal(Holder, Token, ReadyBy),
+        {ok, Pin} ?= await_terminal(Holder, Token, Deadline),
         run_program(Target, Pin, Config, Context)
     end.
 
