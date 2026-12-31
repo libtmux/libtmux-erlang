@@ -35,7 +35,7 @@ shared_gate_registry_test() ->
                    apis := [<<"tmux_stream:subscribe/3">>]}, Stream),
     [Layout] = [Entry || #{id := <<"layout-json">>} = Entry <- Manifest],
     ?assertMatch(#{handling := <<"refuse">>, since := <<"3.8">>,
-                   error := <<"unsupported_capability">>}, Layout).
+                   error := <<"t:tmux_capability:refusal/0">>}, Layout).
 
 native_catalogue_test() ->
     {ok, Floor} = tmux_version:parse(<<"tmux 3.3">>),
@@ -159,7 +159,7 @@ program_gate_test() ->
         lists:sort([Id || #{id := Id} <- Entries,
                           binary:match(Id, [<<"program">>, <<"pane-exit">>]) =/= nomatch])),
     [Argv] = [Entry || #{id := <<"program-argv">>} = Entry <- Entries],
-    ?assertMatch(#{handling := <<"refuse">>, error := <<"unsupported_capability">>,
+    ?assertMatch(#{handling := <<"refuse">>, error := <<"t:tmux_capability:refusal/0">>,
                    apis := [<<"tmux_session:create/2">>, <<"tmux_window:create/2">>,
                             <<"tmux_pane:split/2">>, <<"tmux_pane:respawn/2">>,
                             <<"tmux_window:respawn/2">> | Apis]}, Argv),
@@ -169,7 +169,7 @@ program_gate_test() ->
     ?assertEqual(tmux_version:floor(), maps:get(since, Argv)),
     [Owned] = [Entry || #{id := <<"program-owned">>} = Entry <- Entries],
     ?assertMatch(#{since := <<"3.8">>, handling := <<"refuse">>,
-                   error := <<"unsupported_capability">>, apis := Apis,
+                   error := <<"t:tmux_capability:refusal/0">>, apis := Apis,
                    commands := [#{command := <<"display-message">>, flags := [<<"-F">>]},
                                 #{command := <<"capture-pane">>,
                                   flags := [<<"-C">>, <<"-P">>, <<"-S">>]}]}, Owned).
@@ -183,3 +183,23 @@ manifest_apis_are_exported_test() ->
         ?assert(erlang:function_exported(Loaded, binary_to_existing_atom(Function),
                                          binary_to_integer(Arity)), Api)
     end, lists:usort(lists:append([Apis || #{apis := Apis} <- Entries]))).
+
+%% The docs site resolves `error` as a type the API reference documents.
+manifest_errors_are_documented_types_test() ->
+    #{capabilities := Entries} = tmux_capability:manifest(),
+    Errors = lists:usort([Error || #{error := Error} <- Entries]),
+    ?assertEqual(length([refuse || #{handling := <<"refuse">>} <- Entries]),
+                 length([Error || #{error := Error} <- Entries])),
+    lists:foreach(fun(<<"t:", Name/binary>> = Error) ->
+        [Module, Type] = binary:split(Name, <<":">>),
+        [Label, Arity] = binary:split(Type, <<"/">>),
+        {ok, {docs_v1, _, erlang, _, _, _, Docs}} =
+            code:get_doc(binary_to_existing_atom(Module)),
+        Kind = {type, binary_to_existing_atom(Label), binary_to_integer(Arity)},
+        ?assertMatch([#{exported := true}],
+            [Meta || {Entry, _, _, #{<<"en">> := _}, Meta} <- Docs, Entry =:= Kind], Error)
+    end, Errors),
+    {ok, Old} = tmux_version:parse(<<"tmux 3.7c">>),
+    {error, Refusal} = tmux_capability:require(Old, program_owned),
+    ?assertEqual([capability, code, found, hint, minimum, required],
+                 lists:sort(maps:keys(Refusal))).

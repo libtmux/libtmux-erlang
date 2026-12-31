@@ -1,8 +1,6 @@
 schema = 1
 
 [ports.erlang]
-# capabilities.json names the error as an atom, which the API reference does not list.
-capabilityPage = false
 projectName = "libtmux-erlang"
 logoLanguage = "erlang"
 shortName = "Erl"

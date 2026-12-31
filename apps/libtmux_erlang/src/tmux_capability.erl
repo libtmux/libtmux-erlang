@@ -16,7 +16,7 @@ verify the endpoint before dispatch. A minimum check compares versions only.
 """.
 -export([profiles/0, commands/1, command/2, features/0, describe/1,
          decision/2, require/2, manifest/0]).
--export_type([feature/0, feature_info/0, command_info/0]).
+-export_type([feature/0, feature_info/0, command_info/0, refusal/0]).
 
 -doc "Native capabilities described by this library.".
 -type feature() :: native_list_filter | send_client_keys | key_list_format | layout_json |
@@ -33,6 +33,14 @@ adds `supported` for the requested daemon version.
     handling := refuse | fallback | native_behavior,
     flags := #{binary() => [binary()]}, versions => [binary()], fallback => binary(),
     supported => boolean()}.
+-doc """
+The error `require/2` returns for a daemon older than a feature's minimum.
+`required` and `minimum` hold that release and `found` holds the daemon's.
+An operation that refuses for the same reason can add keys of its own.
+""".
+-type refusal() :: #{code := unsupported_capability, capability := feature(),
+    minimum := binary(), found := binary(), required := binary(), hint := binary(),
+    atom() => term()}.
 -doc """
 Native alias, flag declaration and positional bounds, with the exact source
 file, commit and SHA-256. none means no alias or an unbounded positional upper
@@ -137,8 +145,9 @@ decision(Version, Feature) ->
 
 -doc """
 Require a feature's release floor without dispatching I/O.
-An older version returns `unsupported_capability` with the feature name,
-`found`, `required` and a `hint`. `minimum` also holds the required release.
+An older version returns a `t:refusal/0`: `unsupported_capability` with the
+feature name, `found`, `required` and a `hint`. `minimum` also holds the
+required release.
 Development builds and RCs precede the corresponding stable release.
 Unknown features and malformed parsed versions return distinct errors.
 
@@ -151,7 +160,7 @@ ok
 #{found => <<"3.3a">>,required => <<"3.4">>}
 ```
 """.
--spec require(tmux_version:t(), feature()) -> ok | {error, map()}.
+-spec require(tmux_version:t(), feature()) -> ok | {error, refusal() | map()}.
 require(Version, Feature) ->
     maybe
         {ok, #{minimum := Minimum, supported := Supported}} ?= decision(Version, Feature),
@@ -166,8 +175,9 @@ require(Version, Feature) ->
 
 -doc """
 Return the operation gates as a JSON-compatible map. The runtime floor applies
-independently of each feature minimum. `workarounds` is empty: the registry
-describes no release-specific defect.
+independently of each feature minimum. A refusing entry names `t:refusal/0`
+as its `error`. `workarounds` is empty: the registry describes no
+release-specific defect.
 """.
 -spec manifest() -> map().
 manifest() ->
@@ -187,7 +197,7 @@ manifest_entry(Feature, Info) ->
         commands => [#{command => Command, flags => maps:get(Command, Flags, [])}
                      || Command <- Commands]},
     case Handling of
-        refuse -> Entry#{error => <<"unsupported_capability">>};
+        refuse -> Entry#{error => <<"t:tmux_capability:refusal/0">>};
         fallback -> Entry#{fallback => maps:get(fallback, Info)}
     end.
 

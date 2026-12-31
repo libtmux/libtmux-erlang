@@ -38,7 +38,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "control-stream",
       "name": "Pane output and notifications",
@@ -57,7 +57,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "list-keys-format",
       "name": "Formatted key listings",
@@ -75,7 +75,7 @@
           "flags": []
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "layout-json",
       "name": "JSON window layouts",
@@ -106,7 +106,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "native-list-filter",
       "name": "Native list filters",
@@ -146,7 +146,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "paste-sanitize",
       "name": "Paste sanitization",
@@ -185,7 +185,7 @@
           "flags": []
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "program-argv",
       "name": "Literal program arguments",
@@ -213,7 +213,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "program-owned",
       "name": "Owned programs",
@@ -233,7 +233,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "send-client-keys",
       "name": "Client-directed keys",
