@@ -32,7 +32,12 @@ example, capture limits and cleanup recovery.
     width => 1..65535, height => 1..65535, history_lines => 0..65535,
     max_bytes => 1..262144, deadline_ms => 1..600000}.
 
--doc "The tmux history size, limit, line counters and generation.".
+-doc """
+The tmux history size, limit, line counters and generation. The counters are a
+lower bound for the rows a screen lacks. tmux counts none with
+`history_lines => 0` or on the alternate screen, and an erased history raises
+`generation`, not `collected`.
+""".
 -type history() :: #{size := non_neg_integer(), limit := non_neg_integer(),
     added := non_neg_integer(), collected := non_neg_integer(), generation := non_neg_integer()}.
 

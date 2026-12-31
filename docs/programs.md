@@ -81,7 +81,11 @@ The capture contains terminal cells and retained scrollback. Standard output
 and standard error share the PTY. Wrapping, erasure and overwrites affect
 what the terminal retains. `history.collected` counts history lines tmux
 discarded. `pending_bytes` counts bytes left in incomplete escape sequences.
-Read the history generation alongside its counters.
+
+The history counters are a lower bound for the rows a screen lacks. tmux
+counts no rows with `history_lines => 0` or on the alternate screen, so 0 does
+not mean that every row is there. An erased history raises
+`history.generation` and leaves `history.collected` as it was.
 
 The screen is what tmux has read from the program's terminal. When a program
 exits right after writing, the end of its output can be missing, while the
@@ -99,7 +103,14 @@ for the program, and reads the screen until two reads in a row find no new
 output. It stops after 16 reads if a descendant keeps writing.
 
 `target_gone` means the program's pane was removed. The run reports it
-without waiting for its deadline.
+without waiting for its deadline. `program_generation_changed` means that
+another client respawned or emptied the pane. A pane that is emptied just after
+the program's exit can give `exit_not_observed`. The run returns no text from
+such a pane.
+
+The run's server reads no tmux configuration, so your hooks and options do not
+apply to it. A hook that the program or another client sets on that server can
+fail the run or add text to its screen.
 
 | Option | Default |
 | --- | --- |
