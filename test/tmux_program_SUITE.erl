@@ -344,13 +344,15 @@ replaced_capture(Config) ->
     {ok, Program = {program, Controller, _, _}} = tmux_program:start(Executable, Argv, #{}),
     try
         {ok, #{state := released}} = tmux_program:await_started(Program, 900),
-        #{target := #{server := Server, pane := Pane}} = sys:get_state(Controller),
+        #{worker := Worker, target := #{server := Server, pane := Pane}} = sys:get_state(Controller),
         Id = tmux_model:get(id, Pane),
         {ok, _} = tmux_pane:wait_for_text(Pane, <<"original">>, #{deadline_ms => 700}),
         {OldTty, Command} = pane_launch(Server, Id),
         {match, [Gate]} = re:run(Command, <<"libtmux-program-[0-9a-f]{24}">>,
                                 [{capture, first, binary}]),
         ok = file:write_file(Marker, <<>>),
+        %% The run ends once it sees the respawn. Hold it until the replacement ends.
+        true = erlang:suspend_process(Worker),
         {ok, _} = tmux_target:run(Server, <<"respawn-pane">>, [<<"-k">>, <<"-t">>, Id]),
         {NewTty, Command} = pane_launch(Server, Id),
         true = OldTty =/= NewTty,
@@ -358,8 +360,10 @@ replaced_capture(Config) ->
             tmux_program:send_text(Program, <<"stale\n">>),
         {ok, Signal} = tmux_command:wait_for(Gate, signal),
         {ok, _} = tmux_server:command(Server, Signal, #{}),
+        await_pane_state(Server, Id, <<"1|0\n">>),
+        true = erlang:resume_process(Worker),
         {error, #{code := program_generation_changed, cleanup := complete}} =
-            tmux_program:await(Program, 900)
+            tmux_program:await(Program, infinity)
     after retire_program(Program)
     end.
 
@@ -405,11 +409,7 @@ replaced_unread_output(Config) ->
             {ok, _} = tmux_target:run(Server, <<"respawn-pane">>,
                 [<<"-k">>, <<"-t">>, Id, <<"--">>,
                  <<"/bin/sh">>, <<"-c">>, <<"printf 'other\\n'; exit 7">>]),
-            await_condition(fun() ->
-                {ok, #{stdout := Dead}} = tmux_target:run(Server, <<"display-message">>,
-                    [<<"-p">>, <<"-t">>, Id, <<"-F">>, <<"#{pane_dead}|#{pane_dead_status}">>]),
-                Dead =:= <<"1|7\n">>
-            end, erlang:monotonic_time(millisecond) + 5000),
+            await_pane_state(Server, Id, <<"1|7\n">>),
             {ok, #{exit_status := 0}} = tmux_transport:run(<<"/bin/sh">>,
                 [<<"-c">>, <<"echo > \"$1\"">>, <<"resume">>, Resume], #{timeout_ms => 5000}),
             {error, #{code := program_generation_changed, cleanup := complete}} =
@@ -434,6 +434,13 @@ removed_pane(Config) ->
         tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code, Executable],
                          #{deadline_ms => 60000}),
     true = erlang:monotonic_time(millisecond) - Started < 30000.
+
+await_pane_state(Server, Id, State) ->
+    await_condition(fun() ->
+        {ok, #{stdout := Current}} = tmux_target:run(Server, <<"display-message">>,
+            [<<"-p">>, <<"-t">>, Id, <<"-F">>, <<"#{pane_dead}|#{pane_dead_status}">>]),
+        Current =:= State
+    end, erlang:monotonic_time(millisecond) + 5000).
 
 pane_launch(Server, Id) ->
     Format = <<"#{pane_tty}\t#{pane_start_command_list}">>,
