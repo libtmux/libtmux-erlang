@@ -134,6 +134,10 @@ On `program_cleanup_incomplete`, read `primary` and `causes`. When
 `resources.ownership` is present, pass it to `tmux_server:stop_owned/1` to
 retry daemon retirement. A slot remains reserved until cleanup is confirmed.
 
+Cleanup stops the run's private tmux server and every process in it. A pane
+that another client replaced or added on that server ends too. Other tmux
+servers are left alone.
+
 Cleanup covers a finite tree of owned processes. If the helper receives
 `SIGKILL` or the program keeps forking during teardown, cleanup can remain
 incomplete. See [daemon ownership](ownership.md) and the
