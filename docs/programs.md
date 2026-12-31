@@ -83,19 +83,23 @@ what the terminal retains. `history.collected` counts history lines tmux
 discarded. `pending_bytes` counts bytes left in incomplete escape sequences.
 Read the history generation alongside its counters.
 
-The screen is what tmux had read from the program's terminal when it closed
-it. When a program exits right after writing, the end of its output can be
-missing, while the exit status or signal is exact. tmux
+The screen is what tmux has read from the program's terminal. When a program
+exits right after writing, the end of its output can be missing, while the
+exit status or signal is exact. tmux
 [marks the pane exited when it collects the program](https://github.com/tmux/tmux/blob/3.8/server.c#L489-L515)
 and [closes the terminal unless it then sees bytes pending there](https://github.com/tmux/tmux/blob/3.8/window.c#L494-L516).
-
-On tmux 3.8 the same exit can also end the run with `deadline` after
-`deadline_ms`, with no exit status. tmux keeps the pane alive while output is
-unread at its program's exit, until the terminal closes, and this library
-holds the terminal open until cleanup.
-[Issue 76](https://github.com/libtmux/libtmux-erlang/issues/76) tracks it.
 Keep a program running until its last output is on the screen when a caller
-reads that output or needs the exit of a program that prints a lot.
+reads that output.
+
+When tmux does see pending bytes, it keeps the pane alive to read them, until
+the terminal closes. This library holds the terminal open until cleanup, so
+that no other pane can take its name. The run returns the exit that
+[tmux has recorded](https://github.com/tmux/tmux/blob/3.8/server.c#L498-L503)
+for the program, and reads the screen until two reads in a row find no new
+output. It stops after 16 reads if a descendant keeps writing.
+
+`target_gone` means the program's pane was removed. The run reports it
+without waiting for its deadline.
 
 | Option | Default |
 | --- | --- |
@@ -117,9 +121,10 @@ The default `max_bytes` holds a full default terminal of one-byte characters:
 line ends. Characters of several bytes can need more. Raise `max_bytes`, up
 to 262,144, or lower `history_lines`.
 
-The tmux version check, the server start, the program's terminal hold and
-the registration of the exit wait each use the time `deadline_ms` has left,
-so a slow tmux uses more of the deadline and the run still completes.
+The tmux version check, the server start, the program's terminal hold, the
+registration of the exit wait and the reads of the pane each use the time
+`deadline_ms` has left, so a slow tmux uses more of the deadline and the run
+still completes.
 
 Eight slots per Erlang node cover active runs, completed results and native
 cleanup awaiting confirmation. Completed results expire after 60 seconds.
