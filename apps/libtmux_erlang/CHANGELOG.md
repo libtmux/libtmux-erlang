@@ -35,6 +35,10 @@
   native pane-exit event with `pane_exit_event`. The manifest publishes them
   as `program-argv` and `pane-exit-event` and carries an empty `workarounds`
   list.
+- Describe the error that `tmux_capability:require/2` returns with the type
+  `tmux_capability:refusal/0`. Each refusing manifest entry names
+  `t:tmux_capability:refusal/0` as its `error` in place of the atom
+  `unsupported_capability`. The returned map is unchanged.
 
 ## 0.0.3 - 2026-11-22
 

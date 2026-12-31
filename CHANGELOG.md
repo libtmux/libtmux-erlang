@@ -14,6 +14,8 @@
 - List programs in `capabilities.json` under the IDs the libtmux ports share:
   `program-argv`, `program-owned` in place of `program-history`, and
   `pane-exit-event`. The manifest gains an empty `workarounds` list.
+- Name each manifest error as a type in the API reference, and let
+  libtmux.org build this library's capability rows from the manifest.
 
 ## 0.0.3 - 2026-11-22
 
