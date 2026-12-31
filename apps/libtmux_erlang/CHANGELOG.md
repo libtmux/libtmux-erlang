@@ -60,6 +60,10 @@
 - Give each read of the pane the time the deadline of `tmux_program:run/3` or
   `tmux_pane:wait_exit/2` has left. Each had 2,500 ms, so a slow host could
   fail a run in its setup or lose an exit that tmux had recorded.
+- Finish the cleanup of a private server whose start ends early. tmux can leave
+  its start lock or an unused socket behind; cleanup stayed incomplete, no retry
+  could finish it, and a `tmux_program` run kept its slot. Both files are now
+  removed. A socket that another process serves is kept.
 
 ## 0.0.3 - 2026-11-22
 
