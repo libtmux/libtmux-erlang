@@ -136,25 +136,17 @@ owned_cleanup(Config) ->
         Kept = bystander(Bystander),
         {_, _, KeptPid} = Kept,
         ok = tmux_test_fixture:track_process(Fixture, KeptPid),
-        Code = <<"IFS= read -r line; exit 7">>,
-        {ok, {program, Controller, _, _} = Program} =
-            tmux_program:start(Executable, [<<"/bin/sh">>, <<"-c">>, Code], #{}),
-        try
-            {ok, #{state := released}} = tmux_program:await_started(Program, 900),
-            #{target := #{server := Server, pane := Pane, daemon := Daemon}} =
-                sys:get_state(Controller),
-            {ok, #{endpoint := #{socket_path := Socket}}} =
-                tmux_server:observation_context(Server),
-            {ok, _} = tmux_pane:get(Server, tmux_model:get(id, Pane)),
-            {DaemonPid, Identity} = observe(Daemon),
-            {ok, #{bytes := 1}} = tmux_program:send_text(Program, <<"\n">>),
-            {ok, #{exit := {status, 7}, cleanup := complete}} =
-                tmux_program:await(Program, 900),
-            {error, #{code := stale_server}} = tmux_identity:check(Identity, DaemonPid),
-            {error, enoent} = file:read_link_info(Socket),
-            Kept = bystander(Bystander)
-        after retire_program(Program)
-        end
+        %% The program reports the server and pane that tmux started it in.
+        Code = <<"printf '%s,%s\\n' \"$TMUX\" \"$TMUX_PANE\"; exit 7">>,
+        {ok, #{exit := {status, 7}, screen := Screen, cleanup := complete}} =
+            tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code], #{width => 200}),
+        [Line | _] = binary:split(Screen, <<"\n">>),
+        [Socket, Daemon, _, <<"%", _/binary>>] = binary:split(Line, <<",">>, [global]),
+        #{socket := Other} = tmux_test_fixture:info(Fixture),
+        true = Socket =/= Other,
+        {error, enoent} = file:read_link_info(Socket),
+        {error, _} = tmux_identity:observe(binary_to_integer(Daemon)),
+        Kept = bystander(Bystander)
     end).
 
 bystander(Server) ->
