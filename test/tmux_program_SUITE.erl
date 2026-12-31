@@ -115,12 +115,15 @@ exit_results(Config) ->
 literal_argv(Config) ->
     Executable = proplists:get_value(executable, Config),
     Literal = [<<"a b">>, <<"$HOME">>, <<>>, <<"semi;">>],
+    Print = <<"printf '<%s>\\n' \"$@\"; ", ?SETTLE>>,
+    Argv = [<<"/bin/sh">>, <<"-c">>, Print, <<"program">> | Literal],
     {ok, #{exit := {status, 0}, screen := Screen, cleanup := complete}} =
-        tmux_program:run(Executable, [<<"/usr/bin/printf">>, <<"<%s>\\n">> | Literal], #{}),
+        tmux_program:run(Executable, Argv, #{}),
     {0, _} = binary:match(Screen, <<"<a b>\n<$HOME>\n<>\n<semi;>\n">>),
     {ok, Dir} = tmux_test_sandbox:fixture_directory(),
     Alone = filename:join(Dir, "one program; alone"),
-    ok = file:write_file(Alone, <<"#!/bin/sh\nprintf 'arguments=%s\\n' \"$#\"\nexit 7\n">>),
+    ok = file:write_file(Alone, <<"#!/bin/sh\nprintf 'arguments=%s\\n' \"$#\"\n",
+                                  ?SETTLE, "\nexit 7\n">>),
     ok = file:change_mode(Alone, 8#700),
     {ok, #{exit := {status, 7}, screen := Single, cleanup := complete}} =
         tmux_program:run(Executable, [list_to_binary(Alone)], #{}),
@@ -144,7 +147,7 @@ owned_cleanup(Config) ->
         {_, _, KeptPid} = Kept,
         ok = tmux_test_fixture:track_process(Fixture, KeptPid),
         %% The program reports the server and pane that tmux started it in.
-        Code = <<"printf '%s,%s\\n' \"$TMUX\" \"$TMUX_PANE\"; exit 7">>,
+        Code = <<"printf '%s,%s\\n' \"$TMUX\" \"$TMUX_PANE\"; ", ?SETTLE, "; exit 7">>,
         {ok, #{exit := {status, 7}, screen := Screen, cleanup := complete}} =
             tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code], #{width => 200}),
         [Line | _] = binary:split(Screen, <<"\n">>),
