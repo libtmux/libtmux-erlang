@@ -176,7 +176,7 @@ program_gate_test() ->
     [Owned] = [Entry || #{id := <<"program-owned">>} = Entry <- Entries],
     ?assertMatch(#{since := <<"3.8">>, handling := <<"refuse">>,
                    error := <<"t:tmux_capability:refusal/0">>, apis := Apis,
-                   commands := [#{command := <<"display-message">>, flags := [<<"-F">>]},
+                   commands := [#{command := <<"display-message">>, flags := [<<"-F">>, <<"-I">>]},
                                 #{command := <<"capture-pane">>,
                                   flags := [<<"-C">>, <<"-P">>, <<"-S">>]}]}, Owned).
 
