@@ -227,10 +227,10 @@ registry() ->
           commands => [<<"new-session">>, <<"new-window">>, <<"split-window">>,
                        <<"respawn-pane">>, <<"respawn-window">>],
           flags => #{},
+          %% tmux_program takes an argv too, but refuses below program_owned.
           apis => [<<"tmux_session:create/2">>, <<"tmux_window:create/2">>,
                    <<"tmux_pane:split/2">>, <<"tmux_pane:respawn/2">>,
-                   <<"tmux_window:respawn/2">>, <<"tmux_program:run/3">>,
-                   <<"tmux_program:start/3">>],
+                   <<"tmux_window:respawn/2">>],
           handling => refuse},
       %% The result reads history_added, history_collected and history_generation,
       %% which tmux formats from 3.8.

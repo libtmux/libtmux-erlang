@@ -159,9 +159,7 @@
         "tmux_window:create/2",
         "tmux_pane:split/2",
         "tmux_pane:respawn/2",
-        "tmux_window:respawn/2",
-        "tmux_program:run/3",
-        "tmux_program:start/3"
+        "tmux_window:respawn/2"
       ],
       "commands": [
         {
