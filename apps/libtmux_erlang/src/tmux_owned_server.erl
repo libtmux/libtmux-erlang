@@ -474,20 +474,56 @@ cleanup_namespace(#{directory := Directory, directory_identity := DirIdentity,
     case same_path(Directory, DirIdentity) of
         false -> {error, directory_changed};
         true ->
-            case file:read_link_info(Socket) of
-                {error, enoent} -> remove_directory(Directory, DirIdentity);
-                {ok, Info} when SocketIdentity =/= none ->
-                    case identity(Info) =:= SocketIdentity of
-                        true ->
-                            case file:delete(Socket) of
-                                ok -> remove_directory(Directory, DirIdentity);
-                                {error, Reason} -> {error, {socket_delete, Reason}}
-                            end;
-                        false -> {error, socket_changed}
-                    end;
-                _ -> {error, socket_unverified}
+            maybe
+                ok ?= remove_socket(Socket, SocketIdentity),
+                ok ?= remove_lock(Socket, SocketIdentity),
+                remove_directory(Directory, DirIdentity)
             end
     end.
+
+remove_socket(Socket, Recorded) ->
+    case file:read_link_info(Socket) of
+        {error, enoent} -> ok;
+        {ok, Info} ->
+            maybe
+                ok ?= own_socket(Socket, Info, Recorded),
+                {error, Reason} ?= file:delete(Socket),
+                {error, {socket_delete, Reason}}
+            end;
+        _ -> {error, socket_unverified}
+    end.
+
+%% A start that ends early can leave a socket that was never recorded. The
+%% daemon's processes have retired by now, so another process owns a socket
+%% that still answers.
+own_socket(Socket, #file_info{mode = Mode}, none) when Mode band 8#170000 =:= 8#140000 ->
+    case gen_tcp:connect({local, Socket}, 0, [local, {active, false}], 100) of
+        {error, econnrefused} -> ok;
+        {error, _} -> {error, socket_unverified};
+        {ok, Connection} ->
+            ok = gen_tcp:close(Connection),
+            {error, socket_unverified}
+    end;
+own_socket(_, _, none) -> {error, socket_unverified};
+own_socket(_, Info, Recorded) ->
+    case identity(Info) of
+        Recorded -> ok;
+        _ -> {error, socket_changed}
+    end.
+
+%% tmux creates this empty file to start a daemon and removes it once the
+%% daemon listens.
+remove_lock(Socket, none) ->
+    Lock = <<Socket/binary, ".lock">>,
+    case file:read_link_info(Lock) of
+        {ok, #file_info{type = regular, size = 0}} ->
+            maybe
+                {error, Reason} ?= file:delete(Lock),
+                {error, {lock_delete, Reason}}
+            end;
+        _ -> ok
+    end;
+remove_lock(_, _) -> ok.
 
 remove_directory(Directory, Identity) ->
     case same_path(Directory, Identity) of
