@@ -38,6 +38,20 @@ static void hold_setup(const char *socket)
     hold_pipe(gate[0]);
 }
 
+/* Report that a client is about to run, then wait until the test resumes it. */
+static void pause_client(void)
+{
+    const char *ready = getenv("LIBTMUX_TEST_PROGRAM_READY");
+    const char *resume = getenv("LIBTMUX_TEST_PROGRAM_RESUME");
+    char byte;
+    int fd = ready == NULL || resume == NULL ? -1 : open(ready, O_WRONLY);
+    if (fd < 0 || dprintf(fd, "paused\n") < 0 || close(fd) < 0)
+        _exit(67);
+    fd = open(resume, O_RDONLY);
+    if (fd < 0 || read(fd, &byte, sizeof byte) != 1 || close(fd) < 0)
+        _exit(67);
+}
+
 int main(int argc, char **argv)
 {
     const char *version = getenv("LIBTMUX_TEST_PROGRAM_VERSION");
@@ -46,9 +60,14 @@ int main(int argc, char **argv)
     const char *socket = NULL;
     const char *blocked = getenv("LIBTMUX_TEST_PROGRAM_BLOCK");
     const char *slow = getenv("LIBTMUX_TEST_PROGRAM_SLOW");
-    if (blocked == NULL && slow == NULL)
+    const char *paused = getenv("LIBTMUX_TEST_PROGRAM_PAUSE");
+    if (blocked == NULL && slow == NULL && paused == NULL)
         blocked = "new-session";
     for (int index = 1; index < argc; index++) {
+        if (paused != NULL && strcmp(argv[index], paused) == 0) {
+            pause_client();
+            break;
+        }
         if (slow != NULL && strcmp(argv[index], slow) == 0) {
             /* Outlast a sub-second bound on one setup step. */
             struct timespec delay = {.tv_sec = 1, .tv_nsec = 200000000};

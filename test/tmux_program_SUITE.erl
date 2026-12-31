@@ -5,7 +5,8 @@
          replaced_capture/1, retained_slots/1, controller_crash/1, setup_retirement/1,
          running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1,
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
-         default_capture/1]).
+         default_capture/1, unread_output/1, replaced_unread_output/1,
+         writing_descendant/1, removed_pane/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
 %% answers the cursor position request after it has read what came before.
@@ -20,7 +21,8 @@ groups() ->
                      default_capture, launch_environment, independent_waits,
                      descendant_retirement, capture_limits, replaced_capture,
                      retained_slots, controller_crash, setup_retirement, running_stop,
-                     slow_setup]}].
+                     slow_setup, unread_output, replaced_unread_output,
+                     writing_descendant, removed_pane]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -361,6 +363,78 @@ replaced_capture(Config) ->
     after retire_program(Program)
     end.
 
+%% From tmux 3.7 the pane stays alive while the run holds its terminal. The
+%% result carries the exit and what tmux read after it.
+unread_output(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    {Argv, Fifos} = tmux_test_fixture:unread_writer(),
+    {ok, {program, Controller, _, _} = Program} =
+        tmux_program:start(Executable, Argv, #{}),
+    try
+        {ok, #{state := released}} = tmux_program:await_started(Program, infinity),
+        #{target := #{daemon := Daemon}} = sys:get_state(Controller),
+        ok = tmux_test_fixture:unread_exit({binary_to_integer(Daemon), Fifos}),
+        {ok, #{exit := {status, 7}, screen := Screen, cleanup := complete}} =
+            tmux_program:await(Program, infinity),
+        {_, _} = binary:match(Screen, <<"001\n">>)
+    after retire_program(Program)
+    end.
+
+%% The pane is respawned between the exit and the capture. The replacement ends
+%% with the same status, and its screen must not be reported.
+replaced_unread_output(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Fixture = compile_fixture(Config, "setup"),
+    {Argv, Fifos} = tmux_test_fixture:unread_writer(),
+    {_, {Paused, Resume}} = tmux_test_fixture:unread_writer(),
+    Env = [{"LIBTMUX_TEST_PROGRAM_REAL", binary_to_list(Executable)},
+           {"LIBTMUX_TEST_PROGRAM_PAUSE", "capture-pane"},
+           {"LIBTMUX_TEST_PROGRAM_READY", binary_to_list(Paused)},
+           {"LIBTMUX_TEST_PROGRAM_RESUME", binary_to_list(Resume)}],
+    with_env(Env, fun() ->
+        {ok, {program, Controller, _, _} = Program} =
+            tmux_program:start(Fixture, Argv, #{}),
+        try
+            {ok, #{state := released}} = tmux_program:await_started(Program, infinity),
+            #{target := #{server := Server, pane := Pane, daemon := Daemon}} =
+                sys:get_state(Controller),
+            Id = tmux_model:get(id, Pane),
+            ok = tmux_test_fixture:unread_exit({binary_to_integer(Daemon), Fifos}),
+            {ok, #{exit_status := 0, stdout := <<"paused\n">>}} =
+                tmux_transport:run(<<"/bin/cat">>, [Paused], #{timeout_ms => 5000, max_stdout => 32}),
+            {ok, _} = tmux_target:run(Server, <<"respawn-pane">>,
+                [<<"-k">>, <<"-t">>, Id, <<"--">>,
+                 <<"/bin/sh">>, <<"-c">>, <<"printf 'other\\n'; exit 7">>]),
+            await_condition(fun() ->
+                {ok, #{stdout := Dead}} = tmux_target:run(Server, <<"display-message">>,
+                    [<<"-p">>, <<"-t">>, Id, <<"-F">>, <<"#{pane_dead}|#{pane_dead_status}">>]),
+                Dead =:= <<"1|7\n">>
+            end, erlang:monotonic_time(millisecond) + 5000),
+            {ok, #{exit_status := 0}} = tmux_transport:run(<<"/bin/sh">>,
+                [<<"-c">>, <<"echo > \"$1\"">>, <<"resume">>, Resume], #{timeout_ms => 5000}),
+            {error, #{code := program_generation_changed, cleanup := complete}} =
+                tmux_program:await(Program, infinity)
+        after retire_program(Program)
+        end
+    end).
+
+%% A descendant that never stops writing keeps the pane alive.
+writing_descendant(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Code = <<"trap '' HUP; yes & sleep 0.2; exit 7">>,
+    {ok, #{exit := {status, 7}, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code], #{}).
+
+%% A removed pane ends the run well before its deadline.
+removed_pane(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Code = <<"trap '' HUP; \"$0\" kill-pane -t \"$TMUX_PANE\"; exec sleep 600">>,
+    Started = erlang:monotonic_time(millisecond),
+    {error, #{code := target_gone, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code, Executable],
+                         #{deadline_ms => 60000}),
+    true = erlang:monotonic_time(millisecond) - Started < 30000.
+
 pane_launch(Server, Id) ->
     Format = <<"#{pane_tty}\t#{pane_start_command_list}">>,
     {ok, #{stdout := Output}} = tmux_target:run(Server, <<"display-message">>,
@@ -570,7 +644,8 @@ running_stop(Config) ->
     {error, #{code := stale_server}} = tmux_identity:check(Identity, Daemon),
     {error, enoent} = file:read_link_info(Socket).
 
-%% Each setup step has the run's deadline, so a slow tmux still completes.
+%% Each step has the run's deadline, so a slow tmux still completes. One read of
+%% a pane sends several display-message commands.
 slow_setup(Config) ->
     Executable = proplists:get_value(executable, Config),
     Fixture = compile_fixture(Config, "setup"),
@@ -580,9 +655,9 @@ slow_setup(Config) ->
                {"LIBTMUX_TEST_PROGRAM_SLOW", Step}],
         with_env(Env, fun() ->
             {Step, {ok, #{exit := {status, 7}, cleanup := complete}}} =
-                {Step, tmux_program:run(Fixture, Argv, #{})}
+                {Step, tmux_program:run(Fixture, Argv, #{deadline_ms => 60000})}
         end)
-    end, ["-V", "start-server", "wait-for"]).
+    end, ["-V", "start-server", "wait-for", "display-message"]).
 
 await_cleanup_timeout(Program, Controller, Resource, Outcome) ->
     {ok, stop_requested} = tmux_program:stop(Program),

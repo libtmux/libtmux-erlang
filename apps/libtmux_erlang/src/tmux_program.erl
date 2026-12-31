@@ -11,9 +11,9 @@ with `tmux_capability:describe/1` and the feature `program_owned`.
 to send input, wait from more than one process or request an early stop.
 The caller that starts the program owns its lifetime.
 
-The screen in a result is what tmux had read from the program's terminal when
-it closed it. When a program exits right after writing, the end of its output
-can be missing, while the exit status or signal is exact.
+The screen in a result is what tmux has read from the program's terminal. When
+a program exits right after writing, the end of its output can be missing,
+while the exit status or signal is exact.
 
 See [Run a program in a private terminal](programs.md) for an executable
 example, capture limits and cleanup recovery.
@@ -22,6 +22,8 @@ example, capture limits and cleanup recovery.
 -export([start/3, run/3, await_started/2, await/2, send_text/2, stop/1, release/1]).
 -export([submit_input/2]).
 -export_type([t/0, options/0, result/0, capture/0, history/0]).
+%% Reads of a screen that keeps changing after its program has gone.
+-define(SCREEN_READS, 16).
 -doc "A handle for one owned program and its retained result.".
 -opaque t() :: tmux_program_owner:t().
 
@@ -256,7 +258,8 @@ program_target(Server, Spawned, Config) ->
     maybe
         [Id, PidBytes, Daemon, <<"/dev/pts/", _/binary>> = Tty] ?=
             binary:split(string:trim(Spawned), <<"\t">>, [global]),
-        {ok, Pane} ?= tmux_pane:get(Server, Id),
+        {ok, TimeLeft} ?= remaining(Config),
+        {ok, Pane} ?= tmux_observe:get(Server, pane, Id, #{deadline_ms => TimeLeft}),
         Pid = tmux_model:get(pid, Pane),
         true ?= is_integer(Pid) andalso Pid > 0,
         PidBytes ?= integer_to_binary(Pid),
@@ -313,7 +316,7 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
     Id = tmux_model:get(id, Pane),
     PendingLimit = min(Limit, 4096),
     Metadata = <<"#{pane_id}\t#{pid}\t#{pane_tty}\t#{pane_dead}\t",
-        "#{pane_dead_status}\t#{pane_dead_signal}\t#{", Option/binary, "}\t",
+        "#{pane_output_generation}\t#{pane_dead_status}\t#{pane_dead_signal}\t#{", Option/binary, "}\t",
         "#{history_size}\t#{history_limit}\t#{history_added}\t#{history_collected}\t#{history_generation}">>,
     MissingReport = <<"#{&&:#{==:#{pane_tty},", Tty/binary, "},#{==:#{", Option/binary, "},}}">>,
     maybe
@@ -328,9 +331,25 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
         {ok, Display} ?= tmux_command:raw(<<"capture-pane">>,
             [<<"-p">>, <<"-t">>, Id, <<"-S">>, <<"-">>]),
         {ok, Command} ?= tmux_command:sequence([Report, Read, Pending, Display]),
-        {ok, Output} ?= capture_output(submit(Server, Command, Config, Limit + 4 * PendingLimit + 256)),
-        ok ?= held_terminal(Identity, Holder),
-        capture_result(Output, {Id, Daemon, Tty}, Outcome, Limit, PendingLimit)
+        Capture = fun() ->
+            maybe
+                {ok, Output} ?= capture_output(submit(Server, Command, Config, Limit + 4 * PendingLimit + 256)),
+                ok ?= held_terminal(Identity, Holder),
+                capture_result(Output, {Id, Daemon, Tty}, Outcome, Limit, PendingLimit)
+            end
+        end,
+        settled_capture(Capture, none, ?SCREEN_READS)
+    end.
+
+%% While tmux still reads the ended program's output, the pane is alive and
+%% pane_output_generation rises. A descendant can keep writing, so stop after
+%% a fixed number of reads.
+settled_capture(Capture, Previous, Reads) ->
+    case Capture() of
+        {{alive, Generation}, _} when Generation =/= Previous, Reads > 1 ->
+            settled_capture(Capture, Generation, Reads - 1);
+        {error, _} = Error -> Error;
+        {_, Result} -> Result
     end.
 
 held_terminal(Identity, Pid) ->
@@ -347,20 +366,22 @@ capture_output({error, Error}) -> {error, maps:remove(stdout, Error)}.
 capture_result({State, Output}, Target, Outcome, Limit, PendingLimit) ->
     maybe
         [Header, Rest] ?= binary:split(Output, <<"\n">>),
-        {ok, Meta} ?= capture_header(Header, Target, Outcome),
-        capture_body(binary:split(Rest, <<"\n">>), State, Meta, Limit, PendingLimit)
+        {ok, Terminal, Meta} ?= capture_header(Header, Target, Outcome),
+        {Terminal, capture_body(binary:split(Rest, <<"\n">>), State, Meta, Limit, PendingLimit)}
     else
         {error, _} = Error -> Error;
         _ -> {error, #{code => invalid_program_capture}}
     end.
 
 capture_header(Header, {Id, Daemon, Tty}, Outcome) ->
-    case binary:split(Header, <<"\t">>, [global]) of
-        [Id, Daemon, Tty, <<"1">>, Status, Signal, Error | Counters] ->
-            case matches_exit(Outcome, Status, Signal) of
-                true -> capture_metadata(Outcome, Error, Counters);
-                false -> {error, #{code => program_generation_changed}}
-            end;
+    maybe
+        [Id, Daemon, Tty, Dead, Generation, Status, Signal, Report | Counters] ?=
+            binary:split(Header, <<"\t">>, [global]),
+        true ?= matches_exit(Outcome, Status, Signal),
+        {ok, Meta} ?= capture_metadata(Outcome, Report, Counters),
+        {ok, case Dead of <<"1">> -> dead; <<"0">> -> {alive, Generation} end, Meta}
+    else
+        {error, _} = Error -> Error;
         _ -> {error, #{code => program_generation_changed}}
     end.
 

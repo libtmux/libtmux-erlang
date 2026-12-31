@@ -238,8 +238,8 @@ registry() ->
                    <<"tmux_pane:split/2">>, <<"tmux_pane:respawn/2">>,
                    <<"tmux_window:respawn/2">>],
           handling => refuse},
-      %% The result reads history_added, history_collected and history_generation,
-      %% which tmux formats from 3.8.
+      %% The capture reads history_added, history_collected, history_generation
+      %% and pane_output_generation, which tmux formats from 3.8.
       program_owned => #{minimum => <<"3.8">>, name => <<"Owned programs">>,
           description => <<"Run a program in a private terminal and collect its exit, bounded screen and cleanup.">>,
           commands => [<<"display-message">>, <<"capture-pane">>],
