@@ -11,6 +11,9 @@
   inherited borrowed-socket selectors from package checks.
 - Document explicit borrowed-daemon destruction, borrowed pane-text waits and
   native command-alias behavior in the ownership, job and compatibility guides.
+- List programs in `capabilities.json` under the IDs the libtmux ports share:
+  `program-argv`, `program-owned` in place of `program-history`, and
+  `pane-exit-event`. The manifest gains an empty `workarounds` list.
 
 ## 0.0.3 - 2026-11-22
 

@@ -26,6 +26,15 @@
 - Report unrecognized tmux client versions as `invalid_tmux_version` when
   starting a managed program. The error includes the required release and
   confirmed probe cleanup.
+- Replace the feature `program_history` with `program_owned` in calls to
+  `tmux_capability:describe/1`, `decision/2` and `require/2`. A refusal from
+  `tmux_program:run/3` or `start/3` names `capability => program_owned`, and
+  `tmux_capability:manifest/0` publishes the ID `program-owned` in place of
+  `program-history`. The requirement stays tmux 3.8.
+- Check literal program arguments with the feature `program_argv` and the
+  native pane-exit event with `pane_exit_event`. The manifest publishes them
+  as `program-argv` and `pane-exit-event` and carries an empty `workarounds`
+  list.
 
 ## 0.0.3 - 2026-11-22
 
