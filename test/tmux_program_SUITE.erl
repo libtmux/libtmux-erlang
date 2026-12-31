@@ -3,13 +3,15 @@
 -export([all/0, groups/0, init_per_suite/1, end_per_suite/1, init_per_group/2,
          end_per_group/2, version_gate/1, exit_results/1, capture_limits/1,
          replaced_capture/1, retained_slots/1, controller_crash/1, setup_retirement/1,
-         running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1]).
+         running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1,
+         literal_argv/1, owned_exit/1, owned_cleanup/1]).
 
 %% Outer: the program cases exercise a private native tmux and real PTYs.
 all() -> [version_gate, {group, programs}].
 
 groups() ->
-    [{programs, [], [exit_results, launch_environment, independent_waits,
+    [{programs, [], [exit_results, literal_argv, owned_exit, owned_cleanup,
+                     launch_environment, independent_waits,
                      descendant_retirement, capture_limits, replaced_capture,
                      retained_slots, controller_crash, setup_retirement, running_stop]}].
 
@@ -64,6 +66,14 @@ version_gate(Config) ->
         Before = owned_controllers(),
         {error, enoent} = file:read_file(Marker)
     end),
+    %% A client below the supported floor is refused before any session exists.
+    with_env([{"LIBTMUX_TEST_PROGRAM_VERSION", "tmux 3.3"} | Env], fun() ->
+        {error, #{code := unsupported_capability, capability := program_owned,
+                  found := <<"3.3">>, required := <<"3.8">>, cleanup := complete}} =
+            tmux_program:run(Fixture, Argv, #{}),
+        Before = owned_controllers(),
+        {error, enoent} = file:read_file(Marker)
+    end),
     case tmux_capability:require(Version, program_owned) of
         ok -> ok;
         {error, #{found := DaemonVersion}} ->
@@ -94,6 +104,64 @@ exit_results(Config) ->
     Missing = list_to_binary(filename:join(Dir, "missing")),
     {error, #{code := program_launch_failed, stage := exec, cleanup := complete}} =
         tmux_program:run(Executable, [Missing], #{}).
+
+literal_argv(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Literal = [<<"a b">>, <<"$HOME">>, <<>>, <<"semi;">>],
+    {ok, #{exit := {status, 0}, screen := Screen, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/usr/bin/printf">>, <<"<%s>\\n">> | Literal], #{}),
+    {0, _} = binary:match(Screen, <<"<a b>\n<$HOME>\n<>\n<semi;>\n">>),
+    {ok, Dir} = tmux_test_sandbox:fixture_directory(),
+    Alone = filename:join(Dir, "one program; alone"),
+    ok = file:write_file(Alone, <<"#!/bin/sh\nprintf 'arguments=%s\\n' \"$#\"\nexit 7\n">>),
+    ok = file:change_mode(Alone, 8#700),
+    {ok, #{exit := {status, 7}, screen := Single, cleanup := complete}} =
+        tmux_program:run(Executable, [list_to_binary(Alone)], #{}),
+    {0, _} = binary:match(Single, <<"arguments=0\n">>).
+
+owned_exit(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    %% The program ends as soon as its launch gate opens.
+    {ok, #{exit := {status, 7}, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>], #{}),
+    {ok, #{exit := {signal, 15}, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, <<"kill -TERM $$">>], #{}).
+
+%% Cleanup removes the program's pane and server, and no other session.
+owned_cleanup(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    tmux_test_fixture:with_server(Executable, fun(Bystander, Fixture) ->
+        {ok, _} = tmux_session:create(Bystander,
+            #{name => <<"kept">>, launch => #{argv => [<<"/bin/cat">>]}}),
+        Kept = bystander(Bystander),
+        {_, _, KeptPid} = Kept,
+        ok = tmux_test_fixture:track_process(Fixture, KeptPid),
+        Code = <<"IFS= read -r line; exit 7">>,
+        {ok, {program, Controller, _, _} = Program} =
+            tmux_program:start(Executable, [<<"/bin/sh">>, <<"-c">>, Code], #{}),
+        try
+            {ok, #{state := released}} = tmux_program:await_started(Program, 900),
+            #{target := #{server := Server, pane := Pane, daemon := Daemon}} =
+                sys:get_state(Controller),
+            {ok, #{endpoint := #{socket_path := Socket}}} =
+                tmux_server:observation_context(Server),
+            {ok, _} = tmux_pane:get(Server, tmux_model:get(id, Pane)),
+            {DaemonPid, Identity} = observe(Daemon),
+            {ok, #{bytes := 1}} = tmux_program:send_text(Program, <<"\n">>),
+            {ok, #{exit := {status, 7}, cleanup := complete}} =
+                tmux_program:await(Program, 900),
+            {error, #{code := stale_server}} = tmux_identity:check(Identity, DaemonPid),
+            {error, enoent} = file:read_link_info(Socket),
+            Kept = bystander(Bystander)
+        after retire_program(Program)
+        end
+    end).
+
+bystander(Server) ->
+    {ok, Snapshot} = tmux_server:snapshot(Server),
+    [Session] = tmux_snapshot:sessions(Snapshot),
+    [Pane] = tmux_snapshot:panes(Snapshot),
+    {tmux_model:get(id, Session), tmux_model:get(name, Session), tmux_model:get(pid, Pane)}.
 
 launch_environment(Config) ->
     Executable = proplists:get_value(executable, Config),

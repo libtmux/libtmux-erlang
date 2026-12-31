@@ -10,6 +10,7 @@
          deadline_before_action/1, vanished_during_wait/1,
          replaced_running_pane/1, cancelled_wait/1,
          replacement_daemon/1, native_wait_registered_without_hooks/1,
+         registry_selects_wait_mechanism/1,
          client_daemon_mismatch/1, client_readiness_keeps_endpoint_responsive/1,
          late_readiness_preserves_result/1, late_readiness_tolerates_eviction/1]).
 
@@ -22,6 +23,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
           cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
+          registry_selects_wait_mechanism,
           client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
           late_readiness_preserves_result, late_readiness_tolerates_eviction].
 
@@ -629,6 +631,29 @@ native_wait_registered_without_hooks(Config) ->
                     tmux_test_fixture:command(Fixture,
                         [<<"wait-for">>, <<"-E">>, <<"-l">>, <<"pane-died">>])
         end
+    end).
+
+%% The native event leaves hooks alone; the fallback holds one private hook.
+registry_selects_wait_mechanism(Config) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
+        {ok, Version} = tmux_server:version(Server),
+        {ok, #{supported := Native, handling := fallback,
+               fallback := <<"supervised-pane-died-hook">>}} =
+            tmux_capability:decision(Version, pane_exit_event),
+        Pane = job(Window, Fixture, eof_reader()),
+        Before = hook_entries(Pane),
+        Start = fun() ->
+            Added = map_size(hook_entries(Pane)) - map_size(Before),
+            case {Native, event_waiters(Server, Fixture)} of
+                {false, legacy} -> 1 = Added;
+                {true, <<_, _/binary>>} -> 0 = Added
+            end,
+            {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]),
+            ok
+        end,
+        {ok, #{exit := {status, 0}}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}, Start),
+        Before = hook_entries(Pane)
     end).
 
 client_daemon_mismatch(Config) ->
