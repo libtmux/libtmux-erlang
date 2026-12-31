@@ -8,7 +8,8 @@
          caller_death_removes_hook/1, respawn_does_not_replace_exit/1,
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
-         replaced_running_pane/1, cancelled_wait/1,
+         replaced_running_pane/1, unread_output/1, replaced_unread_output/1,
+         slow_exit_read/1, cancelled_wait/1,
          replacement_daemon/1, native_wait_registered_without_hooks/1,
          registry_selects_wait_mechanism/1,
          client_daemon_mismatch/1, client_readiness_keeps_endpoint_responsive/1,
@@ -22,6 +23,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           respawn_does_not_replace_exit, closed_pty_live_deadline,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
+          unread_output, replaced_unread_output, slow_exit_read,
           cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
           registry_selects_wait_mechanism,
           client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
@@ -416,23 +418,51 @@ deadline(Config) ->
 deadline_before_action(Config) ->
     with_window(Config, true, fun(_Server, Window, Fixture) ->
         Original = job(Window, Fixture, eof_reader()),
-        #{directory := Directory, executable := Executable, socket := Socket} =
-            tmux_test_fixture:info(Fixture),
-        Wrapper = list_to_binary(filename:join(Directory, "gate-client")),
+        #{directory := Directory} = tmux_test_fixture:info(Fixture),
         Entered = list_to_binary(filename:join(Directory, "gate-entered")),
         Release = list_to_binary(filename:join(Directory, "gate-release")),
-        ok = file:make_symlink(Executable, filename:join(Directory, "tmux")),
-        ok = file:write_file(Wrapper, post_arm_gate()),
-        ok = file:change_mode(Wrapper, 8#700),
         {ok, #{exit_status := 0}} = tmux_transport:run(
             <<"/usr/bin/mkfifo">>, [Entered, Release], #{timeout_ms => 900}),
-        {ok, Endpoint} = tmux_server:open(#{socket_path => Socket, executable => Wrapper}),
-        try
-            {ok, Pane} = tmux_pane:get(Endpoint, tmux_model:get(id, Original)),
+        with_client_script(Fixture, Original, post_arm_gate(), fun(Pane) ->
             expire_during_recheck(Pane, Entered, Release)
-        after ok = tmux_server:close(Endpoint)
-        end
+        end)
     end).
+
+%% Each read after the exit outlasts the default bound of one command. The wait
+%% has time left, so it returns the exit.
+slow_exit_read(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        Original = job(Window, Fixture, eof_reader()),
+        #{directory := Directory} = tmux_test_fixture:info(Fixture),
+        Slow = <<"#!/bin/sh\n"
+                 "dir=$(dirname \"$0\")\n"
+                 "[ ! -e \"$dir/slow\" ] || sleep 2.6\n"
+                 "exec \"$dir/tmux\" \"$@\"\n">>,
+        with_client_script(Fixture, Original, Slow, fun(Pane) ->
+            Start = fun() ->
+                {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]),
+                file:write_file(filename:join(Directory, "slow"), <<>>)
+            end,
+            {ok, #{exit := {status, 0}}} =
+                tmux_pane:wait_exit(Pane, #{deadline_ms => 60000}, Start)
+        end)
+    end).
+
+%% Run Function with the pane read through a client script. The script finds the
+%% real client next to itself as `tmux`.
+with_client_script(Fixture, Original, Script, Function) ->
+    #{directory := Directory, executable := Executable, socket := Socket} =
+        tmux_test_fixture:info(Fixture),
+    Wrapper = list_to_binary(filename:join(Directory, "gate-client")),
+    ok = file:make_symlink(Executable, filename:join(Directory, "tmux")),
+    ok = file:write_file(Wrapper, Script),
+    ok = file:change_mode(Wrapper, 8#700),
+    {ok, Endpoint} = tmux_server:open(#{socket_path => Socket, executable => Wrapper}),
+    try
+        {ok, Pane} = tmux_pane:get(Endpoint, tmux_model:get(id, Original)),
+        Function(Pane)
+    after ok = tmux_server:close(Endpoint)
+    end.
 
 %% Pause only the second exit-state read, after the native wait is armed.
 post_arm_gate() ->
@@ -475,18 +505,54 @@ expire_during_recheck(Pane, Entered, Release) ->
         demonitor(Monitor, [flush])
     end.
 
+%% A removed pane ends the wait well before its deadline, also when the pane's
+%% process ignores the hang-up and keeps running.
 vanished_during_wait(Config) ->
+    Immune = [<<"/bin/sh">>, <<"-c">>, <<"trap '' HUP; exec /bin/sleep 600">>],
     with_window(Config, true, fun(_Server, Window, Fixture) ->
-        Pane = job(Window, Fixture, eof_reader()),
-        Children = supervised_pids(),
+        lists:foreach(fun(Argv) ->
+            Pane = job(Window, Fixture, Argv),
+            Children = supervised_pids(),
+            Start = fun() ->
+                put(exit_resources, capture_exit_resources(Fixture, Children)),
+                {ok, _} = tmux_pane:kill(Pane),
+                put(removed, erlang:monotonic_time(millisecond)),
+                ok
+            end,
+            {error, #{code := target_gone}} =
+                tmux_pane:wait_exit(Pane, #{deadline_ms => 60000}, Start),
+            true = erlang:monotonic_time(millisecond) - erase(removed) < 30000,
+            assert_exit_resources(erase(exit_resources))
+        end, [eof_reader(), Immune])
+    end).
+
+%% From tmux 3.7 the pane stays alive while the wait pins its terminal.
+unread_output(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        #{server_pid := Daemon} = tmux_test_fixture:info(Fixture),
+        {Argv, Fifos} = tmux_test_fixture:unread_writer(),
+        Pane = job(Window, Fixture, Argv),
+        Start = fun() -> tmux_test_fixture:unread_exit({Daemon, Fifos}) end,
+        {ok, #{exit := {status, 7}, pane := Ended}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 10000}, Start),
+        7 = tmux_model:get(exit_status, Ended)
+    end).
+
+%% The replacement ends with the same status. The wait must not report it.
+replaced_unread_output(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        #{server_pid := Daemon} = tmux_test_fixture:info(Fixture),
+        {Argv, Fifos} = tmux_test_fixture:unread_writer(),
+        Pane = job(Window, Fixture, Argv),
         Start = fun() ->
-            put(exit_resources, capture_exit_resources(Fixture, Children)),
-            {ok, _} = tmux_pane:kill(Pane),
+            ok = tmux_test_fixture:unread_exit({Daemon, Fifos}),
+            {ok, _} = tmux_pane:respawn(Pane, #{force => true,
+                launch => #{argv => [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>]}}),
+            {ok, #{exit := {status, 7}}} = tmux_pane:wait_exit(Pane, #{}),
             ok
         end,
-        {error, #{code := target_gone}} =
-            tmux_pane:wait_exit(Pane, #{deadline_ms => 100}, Start),
-        assert_exit_resources(erase(exit_resources))
+        {error, #{code := stale_pane}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 10000}, Start)
     end).
 
 replaced_running_pane(Config) ->
