@@ -6,7 +6,7 @@
          running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1,
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
          default_capture/1, unread_output/1, replaced_unread_output/1,
-         writing_descendant/1, removed_pane/1, cut_start/1]).
+         writing_descendant/1, removed_pane/1, closed_terminal/1, cut_start/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
 %% answers the cursor position request after it has read what came before.
@@ -22,7 +22,7 @@ groups() ->
                      descendant_retirement, capture_limits, replaced_capture,
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup, unread_output, replaced_unread_output,
-                     writing_descendant, removed_pane, cut_start]}].
+                     writing_descendant, removed_pane, closed_terminal, cut_start]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -666,131 +666,27 @@ slow_setup(Config) ->
         end)
     end, ["-V", "start-server", "wait-for", "display-message"]).
 
-%% A start that ends early leaves tmux's start lock, or a socket whose daemon
-%% is gone. Cleanup removes both and keeps a socket that another process serves.
-cut_start(Config) ->
+%% A program that ignores SIGHUP and closes its terminal still runs. The run
+%% reports no exit for it, and a stop ends it.
+closed_terminal(Config) ->
     Executable = proplists:get_value(executable, Config),
-    Fixture = compile_fixture(Config, "setup"),
-    lists:foreach(fun({Cut, Left}) ->
-        cut_start(Executable, Fixture, Cut, fun(Program, _, Socket) ->
-            Directory = filename:dirname(Socket),
-            {ok, Left} = await_directory(Directory, Left, 200),
-            {ok, stop_requested} = tmux_program:stop(Program),
-            {Cut, {error, #{code := program_stopped, cleanup := complete}}} =
-                {Cut, tmux_program:await(Program, infinity)},
-            {error, enoent} = file:read_link_info(Directory)
-        end)
-    end, [{"lock", ["s.lock"]}, {"ready", ["s"]}]),
-    cut_start(Executable, Fixture, "lock", fun(Program, Ownership, Socket) ->
-        Directory = filename:dirname(Socket),
-        {ok, _} = await_directory(Directory, ["s.lock"], 200),
-        {ok, Listener} = gen_tcp:listen(0, [local, {ifaddr, {local, Socket}}, {active, false}]),
-        try
-            {ok, stop_requested} = tmux_program:stop(Program),
-            {error, #{code := program_cleanup_incomplete, causes := #{ownership :=
-                {error, #{process_cleanup := complete,
-                          namespace_cleanup := socket_unverified}}}}} =
-                tmux_program:await(Program, infinity),
-            {ok, _} = file:read_link_info(Socket)
-        after ok = gen_tcp:close(Listener)
-        end,
-        ok = tmux_server:stop_owned(Ownership),
-        {error, enoent} = file:read_link_info(Directory)
-    end).
-
-cut_start(Executable, Fixture, Cut, Check) ->
-    Env = [{"LIBTMUX_TEST_PROGRAM_REAL", binary_to_list(Executable)},
-           {"LIBTMUX_TEST_PROGRAM_CUT", Cut}],
-    with_env(Env, fun() ->
-        {ok, {program, Controller, _, _} = Program} =
-            tmux_program:start(Fixture, [<<"/bin/cat">>], #{deadline_ms => 120000}),
-        try
-            {owned_server, Owned, _} = Ownership = await_ownership(Controller, 200),
-            #{socket := Socket} = sys:get_state(Owned),
-            Check(Program, Ownership, Socket)
-        after retire_program(Program)
-        end
-    end).
-
-await_ownership(Controller, Attempts) when Attempts > 0 ->
-    case sys:get_state(Controller) of
-        #{ownership := {owned_server, _, _} = Ownership} -> Ownership;
-        _ -> timer:sleep(50), await_ownership(Controller, Attempts - 1)
-    end.
-
-await_directory(Directory, Names, Attempts) ->
-    case file:list_dir(Directory) of
-        {ok, Names} -> {ok, Names};
-        Other when Attempts =:= 0 -> Other;
-        _ -> timer:sleep(50), await_directory(Directory, Names, Attempts - 1)
-    end.
-
-await_cleanup_timeout(Program, Controller, version_probe, not_started)
-    after ok = sys:resume(Probe)
-    end,
-    wait_probe_retirement(ProbeMonitor, Probe, Identities),
-    ok = tmux_program:release(Program),
-    wait_exit(ControllerMonitor, Controller).
-
-check_probe_slot({program, Controller, _, _}, Probe, Identities, Executable, Argv) ->
-    Monitor = monitor(process, Probe),
-    {ok, Pool} = tmux_registry:program_pool(),
-    ok = sys:suspend(Probe),
+    {ok, Dir} = tmux_test_sandbox:fixture_directory(),
+    File = list_to_binary(filename:join(Dir, "closed-terminal")),
+    Code = <<"trap '' HUP TERM; exec 0<&- 1>&- 2>&-; echo $$ >\"$1.new\"; "
+             "mv \"$1.new\" \"$1\"; while :; do sleep 1; done">>,
+    {ok, Program} = tmux_program:start(Executable,
+        [<<"/bin/sh">>, <<"-c">>, Code, <<"program">>, File], #{deadline_ms => 120000}),
     try
-        crash_controller(Controller, Pool),
-        lists:foreach(fun({Pid, Identity}) -> ok = tmux_identity:check(Identity, Pid) end, Identities),
-        {error, #{code := program_busy, outcome := not_started}} =
-            tmux_program:start(Executable, Argv, #{})
-    after ok = sys:resume(Probe)
-    end,
-    wait_probe_retirement(Monitor, Probe, Identities),
-    readmit(Executable, Argv, erlang:monotonic_time(millisecond) + 700).
-
-wait_probe_retirement(Monitor, Probe, Identities) ->
-    wait_exit(Monitor, Probe),
-    lists:foreach(fun({Pid, Identity}) ->
+        {ok, Text} = await_file(File, 200),
+        {Pid, Identity} = observe(string:trim(Text)),
+        {error, #{code := await_timeout}} = tmux_program:await(Program, 500),
+        ok = tmux_identity:check(Identity, Pid),
+        {ok, stop_requested} = tmux_program:stop(Program),
+        {error, #{code := program_stopped, cleanup := complete}} =
+            tmux_program:await(Program, infinity),
         {error, #{code := stale_server}} = tmux_identity:check(Identity, Pid)
-    end, Identities).
-
-running_stop(Config) ->
-    Executable = proplists:get_value(executable, Config),
-    {ok, {program, Controller, _, _} = Program} =
-        tmux_program:start(Executable, [<<"/bin/cat">>], #{deadline_ms => 120000}),
-    {ok, #{state := released}} = tmux_program:await_started(Program, 900),
-    #{ownership := {owned_server, Owned, _} = Ownership,
-      target := #{daemon := DaemonBytes, server := Server}} = sys:get_state(Controller),
-    {ok, #{endpoint := #{socket_path := Socket}}} = tmux_server:observation_context(Server),
-    {Daemon, Identity} = observe(DaemonBytes),
-    OwnerMonitor = monitor(process, Owned),
-    ControllerMonitor = monitor(process, Controller),
-    ok = sys:suspend(Owned),
-    try
-        #{ownership := Ownership} = await_cleanup_timeout(Program, Controller, ownership, unknown),
-        ok = tmux_identity:check(Identity, Daemon),
-        {ok, _} = file:read_link_info(Socket)
-    after ok = sys:resume(Owned)
-    end,
-    ok = tmux_server:stop_owned(Ownership),
-    ok = tmux_program:release(Program),
-    wait_exit(ControllerMonitor, Controller),
-    wait_exit(OwnerMonitor, Owned),
-    {error, #{code := stale_server}} = tmux_identity:check(Identity, Daemon),
-    {error, enoent} = file:read_link_info(Socket).
-
-%% Each step has the run's deadline, so a slow tmux still completes. One read of
-%% a pane sends several display-message commands.
-slow_setup(Config) ->
-    Executable = proplists:get_value(executable, Config),
-    Fixture = compile_fixture(Config, "setup"),
-    Argv = [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>],
-    lists:foreach(fun(Step) ->
-        Env = [{"LIBTMUX_TEST_PROGRAM_REAL", binary_to_list(Executable)},
-               {"LIBTMUX_TEST_PROGRAM_SLOW", Step}],
-        with_env(Env, fun() ->
-            {Step, {ok, #{exit := {status, 7}, cleanup := complete}}} =
-                {Step, tmux_program:run(Fixture, Argv, #{deadline_ms => 60000})}
-        end)
-    end, ["-V", "start-server", "wait-for", "display-message"]).
+    after retire_program(Program)
+    end.
 
 %% A start that ends early leaves tmux's start lock, or a socket whose daemon
 %% is gone. Cleanup removes both and keeps a socket that another process serves.
