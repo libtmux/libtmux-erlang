@@ -39,6 +39,15 @@
   `tmux_capability:refusal/0`. Each refusing manifest entry names
   `t:tmux_capability:refusal/0` as its `error` in place of the atom
   `unsupported_capability`. The returned map is unchanged.
+- Give each setup step of `tmux_program:run/3` and `start/3` the time
+  `deadline_ms` has left. The tmux version check, the server start, the
+  terminal hold and the registration of the exit wait had 900 ms each, so a
+  slow host failed runs that fit their deadline. `tmux_pane:wait_exit/2`
+  registers its wait within its own deadline as well.
+- Raise the default `max_bytes` of `tmux_program` from 65,536 to 131,072, which
+  holds a full default terminal of one-byte characters. A screen between the
+  two sizes is now returned where it was `output_limit`. Pass
+  `max_bytes => 65536` to keep the earlier limit.
 
 ## 0.0.3 - 2026-11-22
 

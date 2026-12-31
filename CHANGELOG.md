@@ -16,6 +16,10 @@
   `pane-exit-event`. The manifest gains an empty `workarounds` list.
 - Name each manifest error as a type in the API reference, and let
   libtmux.org build this library's capability rows from the manifest.
+- State in the [program guide](docs/programs.md#capture-and-cleanup) and the
+  `tmux_program` reference that the end of a program's output can be missing
+  when it exits right after writing. The guide adds that on tmux 3.8 such a
+  run can end at its deadline.
 
 ## 0.0.3 - 2026-11-22
 
