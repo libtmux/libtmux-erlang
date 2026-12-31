@@ -11,7 +11,7 @@ run(Executable) ->
         {ok, Version} = tmux_server:version(Server),
         {ok, #{minimum := <<"3.8">>, supported := NativeEvents,
                handling := fallback}} =
-            tmux_capability:decision(Version, pane_exit_events),
+            tmux_capability:decision(Version, pane_exit_event),
         % docs:end exit_events
         NativeEvents = tmux_version:at_least(Version, {3, 8}),
         {ok, Session} = tmux_session:create(Server, #{name => <<"workspace">>,

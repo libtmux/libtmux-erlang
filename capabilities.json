@@ -129,7 +129,7 @@
       ],
       "fallback": "supervised-pane-died-hook",
       "handling": "fallback",
-      "id": "pane-exit-events",
+      "id": "pane-exit-event",
       "name": "Native pane exit events",
       "since": "3.8",
       "summary": "Wait for a pane's native death event without changing hooks."
@@ -155,6 +155,45 @@
     },
     {
       "apis": [
+        "tmux_session:create/2",
+        "tmux_window:create/2",
+        "tmux_pane:split/2",
+        "tmux_pane:respawn/2",
+        "tmux_window:respawn/2",
+        "tmux_program:run/3",
+        "tmux_program:start/3"
+      ],
+      "commands": [
+        {
+          "command": "new-session",
+          "flags": []
+        },
+        {
+          "command": "new-window",
+          "flags": []
+        },
+        {
+          "command": "split-window",
+          "flags": []
+        },
+        {
+          "command": "respawn-pane",
+          "flags": []
+        },
+        {
+          "command": "respawn-window",
+          "flags": []
+        }
+      ],
+      "error": "unsupported_capability",
+      "handling": "refuse",
+      "id": "program-argv",
+      "name": "Literal program arguments",
+      "since": "3.3a",
+      "summary": "Start a program from an executable and literal arguments that no shell reads."
+    },
+    {
+      "apis": [
         "tmux_program:run/3",
         "tmux_program:start/3"
       ],
@@ -176,10 +215,10 @@
       ],
       "error": "unsupported_capability",
       "handling": "refuse",
-      "id": "program-history",
-      "name": "Program history counters",
+      "id": "program-owned",
+      "name": "Owned programs",
       "since": "3.8",
-      "summary": "Report discarded lines in an owned program's final screen."
+      "summary": "Run a program in a private terminal and collect its exit, bounded screen and cleanup."
     },
     {
       "apis": [
@@ -231,5 +270,6 @@
   ],
   "floor": { "minimum": "3.3a" },
   "port": "erlang",
-  "schema": "libtmux-capabilities/1"
+  "schema": "libtmux-capabilities/1",
+  "workarounds": []
 }

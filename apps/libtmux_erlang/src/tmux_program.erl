@@ -3,9 +3,9 @@
 Run an application in a PTY on a private tmux server.
 
 Pass an absolute path to tmux and a list of binary arguments starting with
-the application's absolute path. Releases from tmux 3.8 support the history
-counters used in the result. Check the minimum with
-`tmux_capability:describe/1` and the feature `program_history`.
+the application's absolute path. tmux runs that argv without a shell. The
+result reads history counters that tmux formats from 3.8. Check the minimum
+with `tmux_capability:describe/1` and the feature `program_owned`.
 
 `run/3` starts, awaits and releases the program. Use `start/3` when you need
 to send input, wait from more than one process or request an early stop.
@@ -167,11 +167,11 @@ require_client(#{executable := Executable} = Config, Context) ->
         {ok, #{exit_status := 0, stdout := Output}} ?=
             permit(probe_version, {Executable, min(900, TimeLeft)}, Config, Context),
         {ok, Version} ?= tmux_version:parse(Output),
-        tmux_capability:require(Version, program_history)
+        tmux_capability:require(Version, program_owned)
     else
         {ok, Result} -> {error, Result#{code => program_client_probe_failed}};
         {error, {invalid_tmux_version, _}} ->
-            {ok, #{minimum := Required}} = tmux_capability:describe(program_history),
+            {ok, #{minimum := Required}} = tmux_capability:describe(program_owned),
             {error, #{code => invalid_tmux_version, component => client, required => Required,
                 hint => <<"Select a tmux executable at or above the required release.">>,
                 outcome => not_started}};
@@ -181,7 +181,7 @@ require_client(#{executable := Executable} = Config, Context) ->
 run_owned(Server, #{history_lines := History} = Config, Context) ->
     maybe
         {ok, Version} ?= tmux_server:version(Server),
-        ok ?= tmux_capability:require(Version, program_history),
+        ok ?= tmux_capability:require(Version, program_owned),
         {ok, #{endpoint := #{socket_path := Path}}} ?= tmux_server:observation_context(Server),
         {ok, _} ?= tmux_option:set({session_defaults, Server}, <<"history-limit">>, integer_to_binary(History)),
         {ok, _} ?= tmux_option:set({window_defaults, Server}, <<"remain-on-exit">>, <<"on">>),

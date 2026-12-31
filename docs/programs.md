@@ -2,7 +2,7 @@
 
 Use `tmux_program` to own the application, terminal and tmux server together.
 Managed programs require tmux 3.8's history counters. Use
-`tmux_capability:describe(program_history)` to inspect the minimum and
+`tmux_capability:describe(program_owned)` to inspect the minimum and
 `tmux_capability:decision/2` with a known daemon version.
 
 ## Run to completion

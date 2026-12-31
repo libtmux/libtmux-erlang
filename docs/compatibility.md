@@ -39,7 +39,7 @@ which mechanism `tmux_pane:wait_exit/2` will use on that daemon.
 {ok, Version} = tmux_server:version(Server),
 {ok, #{minimum := <<"3.8">>, supported := NativeEvents,
        handling := fallback}} =
-    tmux_capability:decision(Version, pane_exit_events),
+    tmux_capability:decision(Version, pane_exit_event),
 ```
 
 `NativeEvents` is `true` on tmux 3.8. On older supported daemons, the wait

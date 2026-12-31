@@ -22,8 +22,10 @@ shared_gate_registry_test() ->
     ?assertMatch({error, #{code := unknown_capability}},
         tmux_capability:decision(Current, unknown)),
     #{schema := <<"libtmux-capabilities/1">>, port := <<"erlang">>,
-      floor := #{minimum := <<"3.3a">>}, capabilities := Manifest} =
-        tmux_capability:manifest(),
+      floor := #{minimum := <<"3.3a">>}, capabilities := Manifest,
+      workarounds := []} = tmux_capability:manifest(),
+    Ids = [Id || #{id := Id} <- Manifest],
+    ?assertEqual(length(Ids), length(lists:usort(Ids))),
     [KeepAttached] = [Entry || #{id := <<"control-no-detach-on-destroy">>} = Entry <- Manifest],
     ?assertMatch(#{handling := <<"fallback">>, since := <<"3.6">>,
                    fallback := <<"omit-no-detach-on-destroy">>}, KeepAttached),
@@ -121,19 +123,63 @@ pane_exit_event_gate_test() ->
     {ok, #{minimum := <<"3.8">>, handling := fallback,
            flags := #{<<"wait-for">> := [<<"-E">>, <<"-F">>, <<"-l">>]},
            fallback := <<"supervised-pane-died-hook">>}} =
-        tmux_capability:describe(pane_exit_events),
+        tmux_capability:describe(pane_exit_event),
     lists:foreach(fun({Release, Supported}) ->
         {ok, Version} = tmux_version:parse(<<"tmux ", Release/binary>>),
         ?assertMatch({ok, #{supported := Supported}},
-            tmux_capability:decision(Version, pane_exit_events))
+            tmux_capability:decision(Version, pane_exit_event))
     end, [{<<"3.3a">>, false}, {<<"3.7c">>, false}, {<<"next-3.8">>, false},
           {<<"3.8-rc2">>, false}, {<<"3.8">>, true}, {<<"3.8a">>, true}]),
     lists:foreach(fun(Invalid) ->
         ?assertMatch({error, #{code := invalid_version}},
-            tmux_capability:decision(Invalid, pane_exit_events))
+            tmux_capability:decision(Invalid, pane_exit_event))
     end, [#{major => 3}, NativeEvents#{candidate => invalid},
           NativeEvents#{tracking => true, patch => <<"a">>}]),
     #{capabilities := Entries} = tmux_capability:manifest(),
-    [Entry] = [Item || #{id := <<"pane-exit-events">>} = Item <- Entries],
+    [Entry] = [Item || #{id := <<"pane-exit-event">>} = Item <- Entries],
     ?assertMatch(#{since := <<"3.8">>, handling := <<"fallback">>,
                    fallback := <<"supervised-pane-died-hook">>}, Entry).
+
+program_gate_test() ->
+    {ok, BelowFloor} = tmux_version:parse(<<"tmux 3.3">>),
+    {ok, Floor} = tmux_version:parse(<<"tmux 3.3a">>),
+    {ok, BeforeCounters} = tmux_version:parse(<<"tmux 3.7c">>),
+    {ok, Counters} = tmux_version:parse(<<"tmux 3.8">>),
+    ?assertMatch({error, #{code := unsupported_capability, capability := program_argv,
+                           found := <<"3.3">>, required := <<"3.3a">>}},
+        tmux_capability:require(BelowFloor, program_argv)),
+    ?assertEqual(ok, tmux_capability:require(Floor, program_argv)),
+    ?assertMatch({error, #{code := unsupported_capability, capability := program_owned,
+                           found := <<"3.7c">>, required := <<"3.8">>}},
+        tmux_capability:require(BeforeCounters, program_owned)),
+    ?assertEqual(ok, tmux_capability:require(Counters, program_owned)),
+    #{capabilities := Entries} = tmux_capability:manifest(),
+    Apis = [<<"tmux_program:run/3">>, <<"tmux_program:start/3">>],
+    ?assertEqual([<<"pane-exit-event">>, <<"program-argv">>, <<"program-owned">>],
+        lists:sort([Id || #{id := Id} <- Entries,
+                          binary:match(Id, [<<"program">>, <<"pane-exit">>]) =/= nomatch])),
+    [Argv] = [Entry || #{id := <<"program-argv">>} = Entry <- Entries],
+    ?assertMatch(#{handling := <<"refuse">>, error := <<"unsupported_capability">>,
+                   apis := [<<"tmux_session:create/2">>, <<"tmux_window:create/2">>,
+                            <<"tmux_pane:split/2">>, <<"tmux_pane:respawn/2">>,
+                            <<"tmux_window:respawn/2">> | Apis]}, Argv),
+    ?assertEqual([<<"new-session">>, <<"new-window">>, <<"split-window">>,
+                  <<"respawn-pane">>, <<"respawn-window">>],
+        [Command || #{command := Command} <- maps:get(commands, Argv)]),
+    ?assertEqual(tmux_version:floor(), maps:get(since, Argv)),
+    [Owned] = [Entry || #{id := <<"program-owned">>} = Entry <- Entries],
+    ?assertMatch(#{since := <<"3.8">>, handling := <<"refuse">>,
+                   error := <<"unsupported_capability">>, apis := Apis,
+                   commands := [#{command := <<"display-message">>, flags := [<<"-F">>]},
+                                #{command := <<"capture-pane">>,
+                                  flags := [<<"-C">>, <<"-P">>, <<"-S">>]}]}, Owned).
+
+manifest_apis_are_exported_test() ->
+    #{capabilities := Entries} = tmux_capability:manifest(),
+    lists:foreach(fun(Api) ->
+        [Module, Call] = binary:split(Api, <<":">>),
+        [Function, Arity] = binary:split(Call, <<"/">>),
+        {module, Loaded} = code:ensure_loaded(binary_to_existing_atom(Module)),
+        ?assert(erlang:function_exported(Loaded, binary_to_existing_atom(Function),
+                                         binary_to_integer(Arity)), Api)
+    end, lists:usort(lists:append([Apis || #{apis := Apis} <- Entries]))).

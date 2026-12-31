@@ -14,7 +14,7 @@ run(Executable) ->
             [Text | _] = binary:split(Screen, <<"\n">>),
             #{literal => Text, interactive => interactive(Executable),
               stopped => stop_program(Executable)};
-        {error, #{code := unsupported_capability, capability := program_history,
+        {error, #{code := unsupported_capability, capability := program_owned,
                   found := Found, required := Required}} ->
             #{found => Found, required => Required}
     end.

@@ -21,7 +21,7 @@ verify the endpoint before dispatch. A minimum check compares versions only.
 -doc "Native capabilities described by this library.".
 -type feature() :: native_list_filter | send_client_keys | key_list_format | layout_json |
     paste_sanitize | cleaned_names | rename_replaces | strict_named_target | control_no_detach |
-    control_stream | program_history | pane_exit_events.
+    control_stream | program_argv | program_owned | pane_exit_event.
 -doc """
 The minimum release, public APIs and native commands. `handling` reports
 refusal, fallback, or a native behavior difference. `versions` lists the
@@ -166,7 +166,8 @@ require(Version, Feature) ->
 
 -doc """
 Return the operation gates as a JSON-compatible map. The runtime floor applies
-independently of each feature minimum.
+independently of each feature minimum. `workarounds` is empty: the registry
+describes no release-specific defect.
 """.
 -spec manifest() -> map().
 manifest() ->
@@ -174,7 +175,8 @@ manifest() ->
       floor => #{minimum => tmux_version:floor()},
       capabilities => [manifest_entry(Feature, Info) ||
           Feature <- features(), {ok, Info} <- [describe(Feature)],
-          maps:get(handling, Info) =/= native_behavior]}.
+          maps:get(handling, Info) =/= native_behavior],
+      workarounds => []}.
 
 manifest_entry(Feature, Info) ->
     #{minimum := Minimum, name := Name, description := Description,
@@ -204,14 +206,26 @@ registry() ->
           [<<"tmux_capability:require/2">>], #{<<"list-keys">> => [<<"-F">>]}),
       layout_json => native_feature(layout_json, <<"JSON window layouts">>,
           [<<"tmux_window:select_layout/2">>, <<"tmux_capability:require/2">>], #{}),
-      pane_exit_events => #{minimum => <<"3.8">>, name => <<"Native pane exit events">>,
+      pane_exit_event => #{minimum => <<"3.8">>, name => <<"Native pane exit events">>,
           description => <<"Wait for a pane's native death event without changing hooks.">>,
           commands => [<<"wait-for">>],
           flags => #{<<"wait-for">> => [<<"-E">>, <<"-F">>, <<"-l">>]},
           apis => [<<"tmux_pane:wait_exit/2">>], handling => fallback,
           fallback => <<"supervised-pane-died-hook">>, versions => [<<"3.8">>]},
-      program_history => #{minimum => <<"3.8">>, name => <<"Program history counters">>,
-          description => <<"Report discarded lines in an owned program's final screen.">>,
+      program_argv => #{minimum => tmux_version:floor(), name => <<"Literal program arguments">>,
+          description => <<"Start a program from an executable and literal arguments that no shell reads.">>,
+          commands => [<<"new-session">>, <<"new-window">>, <<"split-window">>,
+                       <<"respawn-pane">>, <<"respawn-window">>],
+          flags => #{},
+          apis => [<<"tmux_session:create/2">>, <<"tmux_window:create/2">>,
+                   <<"tmux_pane:split/2">>, <<"tmux_pane:respawn/2">>,
+                   <<"tmux_window:respawn/2">>, <<"tmux_program:run/3">>,
+                   <<"tmux_program:start/3">>],
+          handling => refuse},
+      %% The result reads history_added, history_collected and history_generation,
+      %% which tmux formats from 3.8.
+      program_owned => #{minimum => <<"3.8">>, name => <<"Owned programs">>,
+          description => <<"Run a program in a private terminal and collect its exit, bounded screen and cleanup.">>,
           commands => [<<"display-message">>, <<"capture-pane">>],
           flags => #{<<"display-message">> => [<<"-F">>], <<"capture-pane">> => [<<"-C">>, <<"-P">>, <<"-S">>]},
           apis => [<<"tmux_program:run/3">>, <<"tmux_program:start/3">>],

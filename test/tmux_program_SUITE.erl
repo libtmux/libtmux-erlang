@@ -29,7 +29,7 @@ end_per_suite(_) -> ok = application:stop(libtmux_erlang).
 
 init_per_group(programs, Config) ->
     Version = proplists:get_value(version, Config),
-    case tmux_capability:require(Version, program_history) of
+    case tmux_capability:require(Version, program_owned) of
         ok -> Config;
         {error, #{code := unsupported_capability}} -> {skip, "managed programs require tmux 3.8"}
     end.
@@ -45,7 +45,7 @@ version_gate(Config) ->
     Before = owned_controllers(),
     {error, #{code := invalid_program_options}} =
         tmux_program:start(Executable, Argv, #{width => 65535, height => 65535}),
-    case tmux_capability:require(Version, program_history) of
+    case tmux_capability:require(Version, program_owned) of
         ok -> ok;
         {error, #{found := Found, required := <<"3.8">>}} ->
             {error, #{code := unsupported_capability, found := Found, required := <<"3.8">>}} =
@@ -64,13 +64,13 @@ version_gate(Config) ->
         Before = owned_controllers(),
         {error, enoent} = file:read_file(Marker)
     end),
-    case tmux_capability:require(Version, program_history) of
+    case tmux_capability:require(Version, program_owned) of
         ok -> ok;
         {error, #{found := DaemonVersion}} ->
             with_env([{"LIBTMUX_TEST_PROGRAM_VERSION", "tmux 3.8"} | Env], fun() ->
                 Refusal = tmux_program:run(Fixture, Argv, #{}),
                 {error, enoent} = file:read_file(Marker),
-                {error, #{code := unsupported_capability, capability := program_history,
+                {error, #{code := unsupported_capability, capability := program_owned,
                           found := DaemonVersion, required := <<"3.8">>, cleanup := complete}} =
                     Refusal
             end),

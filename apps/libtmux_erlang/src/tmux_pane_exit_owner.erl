@@ -69,7 +69,7 @@ prepare(#{server := Server, deadline := Deadline} = State) ->
 wait_command(#{server := Server, target := Target, channel := Channel}) ->
     maybe
         {ok, Version} ?= tmux_server:version(Server),
-        {ok, #{supported := Native}} ?= tmux_capability:decision(Version, pane_exit_events),
+        {ok, #{supported := Native}} ?= tmux_capability:decision(Version, pane_exit_event),
         {ok, Wait} ?= case Native of
             true ->
                 Filter = <<"#{==:#{pane},", Target/binary, "}">>,
