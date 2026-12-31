@@ -37,6 +37,11 @@ adds `supported` for the requested daemon version.
 The error `require/2` returns for a daemon older than a feature's minimum.
 `required` and `minimum` hold that release and `found` holds the daemon's.
 An operation that refuses for the same reason can add keys of its own.
+
+A host without readable process children in `/proc` is refused with the same
+`code` and `capability => proc_children`. That map names no release and is
+not a `t:refusal/0`; see
+[Linux process interface](compatibility.md#linux-process-interface).
 """.
 -doc #{since => <<"0.0.4">>}.
 -type refusal() :: #{code := unsupported_capability, capability := feature(),
