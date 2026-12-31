@@ -4,14 +4,20 @@
          end_per_group/2, version_gate/1, exit_results/1, capture_limits/1,
          replaced_capture/1, retained_slots/1, controller_crash/1, setup_retirement/1,
          running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1,
-         literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1]).
+         literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
+         default_capture/1]).
+
+%% Shell text that keeps a program until its output is on the screen. tmux
+%% answers the cursor position request after it has read what came before.
+-define(SETTLE, "stty -echo -icanon min 1 time 0; printf '\\033[6n'; "
+                "dd bs=1 count=1 >/dev/null 2>&1").
 
 %% Outer: the program cases exercise a private native tmux and real PTYs.
 all() -> [version_gate, {group, programs}].
 
 groups() ->
     [{programs, [], [exit_results, literal_argv, owned_exit, owned_cleanup,
-                     launch_environment, independent_waits,
+                     default_capture, launch_environment, independent_waits,
                      descendant_retirement, capture_limits, replaced_capture,
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup]}].
@@ -149,6 +155,20 @@ owned_cleanup(Config) ->
         {error, _} = tmux_identity:observe(binary_to_integer(Daemon)),
         Kept = bystander(Bystander)
     end).
+
+%% The default byte limit holds a full default terminal of one-byte text:
+%% 1,000 history lines and 24 rows of 80 columns, with their line ends.
+default_capture(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Code = <<"i=0; while [ $i -lt 1023 ]; do printf '%080d\\n' $i; i=$((i+1)); done; ",
+             ?SETTLE>>,
+    {ok, #{exit := {status, 0}, screen := Screen, cleanup := complete,
+           history := #{size := 1000, limit := 1000}}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code], #{}),
+    82864 = byte_size(Screen),
+    {0, _} = binary:match(Screen, <<(binary:copy(<<"0">>, 80))/binary, "\n">>),
+    Last = <<(binary:copy(<<"0">>, 76))/binary, "1022\n">>,
+    {_, _} = binary:match(Screen, Last).
 
 bystander(Server) ->
     {ok, Snapshot} = tmux_server:snapshot(Server),

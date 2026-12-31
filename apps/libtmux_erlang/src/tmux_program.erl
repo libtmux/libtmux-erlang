@@ -111,7 +111,7 @@ permit(Stage, Detail, Config, {Controller, Token}) ->
 prepare(<<"/", _/binary>> = Executable, [<<"/", _/binary>> | _] = Argv, Options, Started)
   when is_map(Options) ->
     Defaults = #{width => 80, height => 24, env => #{}, history_lines => 1000,
-                 max_bytes => 65536, deadline_ms => 30000},
+                 max_bytes => 131072, deadline_ms => 30000},
     Allowed = [cwd | maps:keys(Defaults)],
     Config = maps:merge(Defaults, Options),
     #{width := Width, height := Height, history_lines := History,

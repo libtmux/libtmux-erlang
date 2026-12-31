@@ -88,14 +88,19 @@ Read the history generation alongside its counters.
 | `env` | No overrides |
 | `width` and `height` | 80 columns and 24 rows |
 | `history_lines` | 1,000 lines |
-| `max_bytes` | 65,536 rendered bytes |
+| `max_bytes` | 131,072 rendered bytes |
 | `deadline_ms` | 30,000 ms for setup, execution and capture |
 
 Limit `width * (height + history_lines)` to 1,048,576 cells. Pending
 bytes have a separate limit of up to 4,096 bytes, also capped
 by `max_bytes`. An `output_limit` result carries the verified exit, byte
-limit and history. Its `stream` is `stdout` for rendered capture or `pending`
-for incomplete terminal input.
+limit and history, and no screen. Its `stream` is `stdout` for rendered
+capture or `pending` for incomplete terminal input.
+
+The default `max_bytes` holds a full default terminal of one-byte characters:
+1,000 history lines and 24 rows of 80 columns are 82,944 bytes with their
+line ends. Characters of several bytes can need more. Raise `max_bytes`, up
+to 262,144, or lower `history_lines`.
 
 The tmux version check, the server start, the program's terminal hold and
 the registration of the exit wait each use the time `deadline_ms` has left,
