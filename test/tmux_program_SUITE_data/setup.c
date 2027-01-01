@@ -39,14 +39,17 @@ static void hold_setup(const char *socket)
     hold_pipe(gate[0]);
 }
 
-/* Report that a client is about to run, then wait until the test resumes it. */
+/* Report that the first client is about to run, then wait until the test resumes
+ * it. Later clients find no pipe and run at once. */
 static void pause_client(void)
 {
     const char *ready = getenv("LIBTMUX_TEST_PROGRAM_READY");
     const char *resume = getenv("LIBTMUX_TEST_PROGRAM_RESUME");
     char byte;
+    if (ready != NULL && access(ready, F_OK) < 0 && errno == ENOENT)
+        return;
     int fd = ready == NULL || resume == NULL ? -1 : open(ready, O_WRONLY);
-    if (fd < 0 || dprintf(fd, "paused\n") < 0 || close(fd) < 0)
+    if (fd < 0 || unlink(ready) < 0 || dprintf(fd, "paused\n") < 0 || close(fd) < 0)
         _exit(67);
     fd = open(resume, O_RDONLY);
     if (fd < 0 || read(fd, &byte, sizeof byte) != 1 || close(fd) < 0)

@@ -24,6 +24,7 @@ example, capture limits and cleanup recovery.
 -export_type([t/0, options/0, result/0, capture/0, history/0]).
 %% Reads of a screen that keeps changing after its program has gone.
 -define(SCREEN_READS, 16).
+-define(TARGET_FORMAT, <<"#{pane_id}\t#{pane_pid}\t#{pid}\t#{pane_tty}">>).
 -doc "A handle for one owned program and its retained result.".
 -opaque t() :: tmux_program_owner:t().
 
@@ -267,11 +268,23 @@ release_gate(Target, #{channel := Channel} = Config, {Controller, Token} = Conte
 spawn_command(Socket, #{helper := Helper, cwd := Cwd, executable := Executable,
     channel := Channel, diagnostic := ErrorOption, argv := Argv, flags := Flags}) ->
     Launch = [Helper, <<"--exec-program">>, Executable, Socket, Channel, Cwd, ErrorOption | Argv],
-    Format = <<"#{pane_id}\t#{pane_pid}\t#{pid}\t#{pane_tty}">>,
-    tmux_command:raw(<<"new-session">>, [<<"-d">>, <<"-P">>, <<"-F">>, Format,
+    tmux_command:raw(<<"new-session">>, [<<"-d">>, <<"-P">>, <<"-F">>, ?TARGET_FORMAT,
         <<"-s">>, <<"program">>] ++ Flags ++ [<<"--">> | Launch]).
 
+%% The program waits at its gate, so a second read finds the same pane.
 program_target(Server, Spawned, Config) ->
+    case read_target(Server, Spawned, Config) of
+        {error, #{code := program_generation_changed}} ->
+            maybe
+                {ok, Read} ?= tmux_command:raw(<<"display-message">>,
+                    [<<"-p">>, <<"-t">>, <<"=program:">>, <<"-F">>, ?TARGET_FORMAT]),
+                {ok, #{stdout := Again}} ?= submit(Server, Read, Config, 64),
+                read_target(Server, Again, Config)
+            end;
+        Target -> Target
+    end.
+
+read_target(Server, Spawned, Config) ->
     maybe
         [Id, PidBytes, Daemon, <<"/dev/pts/", _/binary>> = Tty] ?=
             binary:split(string:trim(Spawned), <<"\t">>, [global]),
@@ -312,13 +325,29 @@ program_action(#{server := Server, pane := Pane, identity := Identity,
         {ok, Marker} ?= tmux_command:raw(<<"display-message">>, [<<"-p">>, <<"applied">>]),
         {ok, Action} ?= tmux_command:to_config([Effect, Marker]),
         {ok, Command} ?= tmux_command:raw(<<"if-shell">>,
-            [<<"-F">>, <<"-t">>, Id, <<"--">>, Condition, Action]),
+            [<<"-F">>, <<"-t">>, Id, <<"--">>, Condition, Action, <<"display-message -p refused">>]),
+        recheck(fun() -> apply_action(Server, Command, Config) end)
+    end.
+
+apply_action(Server, Command, Config) ->
+    maybe
         {ok, #{stdout := Response}} ?= submit(Server, Command, Config, 32),
         case Response of
             <<"applied\n">> -> ok;
-            <<>> -> {error, #{code => program_generation_changed, outcome => not_started}};
+            <<"refused\n">> -> {error, #{code => program_generation_changed, outcome => not_started}};
             _ -> {error, #{code => program_action_unconfirmed, outcome => unknown}}
         end
+    end.
+
+%% From tmux 3.7 a daemon that needs over 100 ms for a format stops there, exits
+%% 0 and leaves the rest out. That looks like another program's pane, so try
+%% once more. A refused action changed nothing.
+recheck(Attempt) ->
+    case Attempt() of
+        {error, #{code := Code}} when Code =:= program_generation_changed;
+                Code =:= program_launch_unverified; Code =:= invalid_program_capture ->
+            Attempt();
+        Result -> Result
     end.
 
 live_program(Identity, Pid) ->
@@ -360,7 +389,7 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
                 capture_result(Output, {Id, Daemon, Tty}, Outcome, Limit, PendingLimit)
             end
         end,
-        settled_capture(Capture, none, ?SCREEN_READS)
+        settled_capture(fun() -> recheck(Capture) end, none, ?SCREEN_READS)
     end.
 
 %% While tmux still reads the ended program's output, the pane is alive and

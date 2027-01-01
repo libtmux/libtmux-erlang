@@ -108,6 +108,13 @@ another client respawned or emptied the pane. A pane that is emptied just after
 the program's exit can give `exit_not_observed`. The run returns no text from
 such a pane.
 
+tmux from 3.7
+[cuts a reply short](https://github.com/tmux/tmux/blob/3.8/format.c#L4748-L4764)
+when a format takes it more than 100 ms. The run reads such a reply once more.
+If that one is cut too, the run can fail with `program_generation_changed`,
+`program_launch_unverified`, `invalid_program_capture`, `invalid_pane_state` or
+`pane_generation_unavailable`, although the pane is unchanged.
+
 The run's server reads no tmux configuration, so your hooks and options do not
 apply to it. A hook that the program or another client sets on that server can
 fail the run or add text to its screen.

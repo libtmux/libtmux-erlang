@@ -354,7 +354,16 @@ exit_deadline(_) -> {error, #{code => invalid_options, path => []}}.
 exit_read_ms(Until) ->
     max(1, Until + ?LATE_READ_MS - erlang:monotonic_time(millisecond)).
 
+%% From tmux 3.7 a daemon that needs over 100 ms for a format stops there, exits
+%% 0 and leaves the rest out. Read a pane without a terminal once more.
 exit_state(Server, Target, Until) ->
+    case read_exit_state(Server, Target, Until) of
+        {ok, _, #{tty := <<>>}} -> read_exit_state(Server, Target, Until);
+        {error, #{code := invalid_pane_state}} -> read_exit_state(Server, Target, Until);
+        Result -> Result
+    end.
+
+read_exit_state(Server, Target, Until) ->
     Format = <<"#{pane_id}\t#{pane_dead}\t#{remain-on-exit}\t",
                "#{pane_dead_status}\t#{pane_dead_signal}\t#{pane_pid}\t#{pane_tty}">>,
     maybe

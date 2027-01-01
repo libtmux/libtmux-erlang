@@ -7,7 +7,7 @@
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
          default_capture/1, unread_output/1, replaced_unread_output/1,
          writing_descendant/1, removed_pane/1, closed_terminal/1, cut_start/1,
-         emptied_pane/1, unlisted_release/1]).
+         emptied_pane/1, unlisted_release/1, short_reply/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
 %% answers the cursor position request after it has read what came before.
@@ -24,7 +24,7 @@ groups() ->
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup, unread_output, replaced_unread_output,
                      writing_descendant, removed_pane, closed_terminal, cut_start,
-                     emptied_pane, unlisted_release]}].
+                     emptied_pane, unlisted_release, short_reply]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -680,6 +680,47 @@ unlisted_release(Config) ->
             tmux_program:run(Fixture, [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>],
                              #{history_lines => 50, deadline_ms => 60000})
     end).
+
+%% A tmux that is slow to fill in a format cuts its reply after some fields, or
+%% takes a condition as false. Once is not another program's pane.
+short_reply(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    {ok, Dir} = tmux_test_sandbox:fixture_directory(),
+    Client = filename:join(Dir, "client"),
+    ok = file:make_symlink(Executable, filename:join(Dir, "tmux")),
+    ok = file:write_file(Client, short_client()),
+    ok = file:change_mode(Client, 8#700),
+    lists:foreach(fun({Command, Fields}) ->
+        Env = [{"LIBTMUX_TEST_PROGRAM_SHORT", Command},
+               {"LIBTMUX_TEST_PROGRAM_FIELDS", Fields}],
+        with_env(Env, fun() ->
+            {Command, Fields, {ok, #{exit := {status, 7}, cleanup := complete}}} =
+                {Command, Fields, tmux_program:run(list_to_binary(Client),
+                    [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>], #{deadline_ms => 60000})}
+        end),
+        {Command, Fields, ok} = {Command, Fields, file:del_dir(filename:join(Dir, "cut"))}
+    end, [{"new-session", "0"}, {"new-session", "3"}, {"applied", "none"},
+          {"#{remain-on-exit}", "0"}, {"#{remain-on-exit}", "6"},
+          {"pane_output_generation", "0"}, {"pane_output_generation", "5"},
+          {"pane_output_generation", "7"}, {"pane_output_generation", "12"}]).
+
+short_client() ->
+    <<"#!/bin/sh\n"
+      "dir=$(dirname \"$0\")\n"
+      "case \"$*\" in *\"$LIBTMUX_TEST_PROGRAM_SHORT\"*)\n"
+      "  if mkdir \"$dir/cut\" 2>/dev/null; then\n"
+      "    [ \"$LIBTMUX_TEST_PROGRAM_FIELDS\" != none ] || { echo refused; exit 0; }\n"
+      "    \"$dir/tmux\" \"$@\" > \"$dir/reply\"\n"
+      "    status=$?\n"
+      "    awk -v n=\"$LIBTMUX_TEST_PROGRAM_FIELDS\" '\n"
+      "      NR > 1 { print; next }\n"
+      "      { count = split($0, field, \"\\t\")\n"
+      "        for (i = 1; i <= n && i <= count; i++) printf \"%s\\t\", field[i]\n"
+      "        print \"\" }' \"$dir/reply\"\n"
+      "    exit $status\n"
+      "  fi;;\n"
+      "esac\n"
+      "exec \"$dir/tmux\" \"$@\"\n">>.
 
 %% respawn-pane -E ends the program and leaves its pane empty, with the same ID
 %% and terminal, for text from any client. The second run ends its client at the byte limit.
