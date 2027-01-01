@@ -291,7 +291,8 @@ the status or signal that tmux recorded for the process. The returned pane's
 
 Keep the endpoint open through cleanup. The supervised owner retires the
 wait client when the call ends or its caller dies. A native unset failure
-can leave a legacy hook installed.
+can leave a legacy hook installed. A failing tmux hook of yours can fail the
+call with `command_error`, such as `after-set-hook` before tmux 3.8.
 
 `deadline_ms` bounds the whole call, from its first read of the pane. tmux
 gets at most 5 seconds of that time to register the wait. A call ends after

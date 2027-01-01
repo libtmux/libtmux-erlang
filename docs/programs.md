@@ -119,6 +119,9 @@ The run's server reads no tmux configuration, so your hooks and options do not
 apply to it. A hook that the program or another client sets on that server can
 fail the run or add text to its screen.
 
+The program inherits the environment of the Erlang node. `env` adds to it or
+replaces variables.
+
 | Option | Default |
 | --- | --- |
 | `cwd` | Current working directory |
@@ -152,13 +155,16 @@ On `program_cleanup_incomplete`, read `primary` and `causes`. When
 `resources.ownership` is present, pass it to `tmux_server:stop_owned/1` to
 retry daemon retirement. A slot remains reserved until cleanup is confirmed.
 
-Cleanup stops the run's private tmux server and every process in it. A pane
-that another client replaced or added on that server ends too. Other tmux
-servers are left alone.
+Cleanup stops the run's private tmux server and every process that descends from
+it. That includes a pane that another client replaced or added on that server,
+and a tmux server that the program starts. tmux servers that the run did not
+start keep running.
 
 Cleanup covers a finite tree of owned processes. If the helper receives
 `SIGKILL` or the program keeps forking during teardown, cleanup can remain
-incomplete. See [daemon ownership](ownership.md) and the
+incomplete. If the Erlang node is killed during a run, the helper still ends
+those processes, but the run's socket directory stays in `/tmp`. See
+[daemon ownership](ownership.md) and the
 [helper protocol](../apps/libtmux_erlang/c_src/README.md).
 
 Each program runs with the caller's OS permissions. Manage its files and work
