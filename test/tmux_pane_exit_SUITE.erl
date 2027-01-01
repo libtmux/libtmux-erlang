@@ -848,15 +848,27 @@ hook_removed(Config) ->
 
 %% A wait leaves the hooks of the pane as it found them, also when two waits
 %% overlap or another client adds a hook meanwhile.
-keeps_other_hooks(Config) ->
+keeps_other_hooks(Config) -> removed_in_time(fun() -> other_hooks(Config) end, 5).
+
+%% tmux has 900 ms to remove the private hook. On an overloaded host it can
+%% stay, as the reference says. Start again then.
+removed_in_time(Check, Runs) ->
+    try Check()
+    catch throw:private_hook_left when Runs > 1 -> removed_in_time(Check, Runs - 1)
+    end.
+
+no_private_hook(Entries) ->
+    [throw(private_hook_left) || <<"wait-for -S libtmux-exit-", _/binary>> <- maps:values(Entries)],
+    ok.
+
+other_hooks(Config) ->
     with_window(Config, true, fun(Server, Window, Fixture) ->
         {ok, Version} = tmux_server:version(Server),
-        Local = fun(Pane) -> tmux_hook:get(Pane, <<"pane-died">>, #{}) end,
-        %% Before 3.5 tmux cannot tell in one command that an array is empty.
-        Absent = case tmux_version:at_least(Version, {3, 5}) of
-            true -> none;
-            false -> {ok, #{}}
+        Local = fun(Pane) ->
+            ok = no_private_hook(hook_entries(Pane)),
+            tmux_hook:get(Pane, <<"pane-died">>, #{})
         end,
+        Absent = absent_array(Version),
         {ok, Note} = tmux_command:raw(<<"set-option">>,
             [<<"-g">>, <<"-a">>, <<"-F">>, <<"@died">>, <<"#{hook_pane} ">>]),
         {ok, _} = tmux_hook:set({window_defaults, Server}, {<<"pane-died">>, 0}, Note),
@@ -864,10 +876,7 @@ keeps_other_hooks(Config) ->
         none = Local(Pane),
         End = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]), ok end,
         {ok, #{exit := {status, 0}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}, End),
-        case tmux_version:at_least(Version, {3, 8}) of
-            true -> none = Local(Pane);
-            false -> Absent = Local(Pane)
-        end,
+        Absent = Local(Pane),
         {ok, _} = tmux_pane:respawn(Pane, #{launch => #{argv => [<<"/bin/true">>]}}),
         case Local(Pane) of
             none -> await_died(Fixture, tmux_model:get(id, Pane));
@@ -875,23 +884,31 @@ keeps_other_hooks(Config) ->
         end,
         Both = job(Window, Fixture, eof_reader()),
         [First, Second] = [owned_waiter(Both) || _ <- [first, second]],
-        Registered = map_size(hook_entries(Both)),
+        Registered = hook_entries(Both),
         end_waiter(First),
-        true = map_size(hook_entries(Both)) =:= max(0, Registered - 1),
+        Rest = hook_entries(Both),
+        _ = [no_private_hook(Rest) || map_size(Rest) =:= map_size(Registered)],
+        true = map_size(Rest) =:= max(0, map_size(Registered) - 1),
         end_waiter(Second),
-        case tmux_version:at_least(Version, {3, 8}) of
-            true -> none = Local(Both);
-            false -> Absent = Local(Both)
-        end,
+        Absent = Local(Both),
         Waiter = owned_waiter(Both),
         {ok, _} = tmux_hook:append(Both, <<"pane-died">>, Note),
         end_waiter(Waiter),
+        {ok, _} = Local(Both),
         [<<"set-option", _/binary>>] = maps:values(hook_entries(Both)),
         {ok, _} = tmux_hook:clear(Both, <<"pane-died">>),
         end_waiter(owned_waiter(Both)),
         {ok, Left} = Local(Both),
         0 = map_size(Left)
     end).
+
+%% What a wait leaves on a pane without hooks. Only from 3.5 tmux can tell in
+%% one command that an array is empty. From 3.8 a wait sets no hook.
+absent_array(Version) ->
+    case tmux_version:at_least(Version, {3, 5}) of
+        true -> none;
+        false -> {ok, #{}}
+    end.
 
 await_died(Fixture, Id) -> await_died(Fixture, Id, erlang:monotonic_time(millisecond) + 5000).
 

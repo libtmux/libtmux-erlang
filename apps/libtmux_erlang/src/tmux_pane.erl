@@ -296,8 +296,10 @@ happens then. At its end the wait keeps the hooks that are set on the pane
 itself. If one was added meanwhile, an entry that does nothing can stay at
 index 0. Before tmux 3.5 an empty `pane-died` array stays on the pane and goes
 on hiding your hook
-([issue 81](https://github.com/libtmux/libtmux-erlang/issues/81)). Call
-`tmux_hook:unset(Pane, <<"pane-died">>)` after the wait to remove it.
+([issue 81](https://github.com/libtmux/libtmux-erlang/issues/81)). The private
+hook also stays, and hides yours, when tmux takes more than 900 ms to remove
+it or the removal fails. The call still returns its usual result. Call
+`tmux_hook:unset(Pane, <<"pane-died">>)` after the wait to remove what stayed.
 
 The wait also checks ten times a second, without a tmux command, that the
 process and its terminal still exist. It reads the pane once either has gone.
@@ -308,8 +310,7 @@ the status or signal that tmux recorded for the process. The returned pane's
 `dead` field can be `false`, and tmux reads the rest after the call.
 
 Keep the endpoint open through cleanup. The supervised owner retires the
-wait client when the call ends or its caller dies. A native unset failure
-can leave a legacy hook installed.
+wait client when the call ends or its caller dies.
 
 A hook of yours that runs after one of the wait's commands can fail the call.
 A failing hook gives `command_error`, such as `after-display-message`, or
