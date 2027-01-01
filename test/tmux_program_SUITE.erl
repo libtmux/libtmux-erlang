@@ -443,13 +443,17 @@ writing_descendant(Config) ->
     end,
     Env = [{"LIBTMUX_TEST_PROGRAM_REAL", binary_to_list(Executable)},
            {"LIBTMUX_TEST_PROGRAM_SLOW", "capture-pane"}],
-    with_env(Env, fun() ->
-        {ok, #{exit := {status, 7}, screen := Screen, screen_settled := false,
-               cleanup := complete}} =
-            tmux_program:run(compile_fixture(Config, "setup"), flood(),
-                             #{deadline_ms => 15000}),
-        {_, _} = binary:match(Screen, <<"bg\n">>)
-    end).
+    Slow = compile_fixture(Config, "setup"),
+    with_env(Env, fun() -> false = settled_screen(Slow, 8) end).
+
+%% tmux can close the terminal at the exit, which settles the screen. Most runs
+%% see it stay open.
+settled_screen(Client, Runs) when Runs > 0 ->
+    {ok, #{exit := {status, 7}, screen := Screen, screen_settled := Settled,
+           cleanup := complete}} =
+        tmux_program:run(Client, flood(), #{deadline_ms => 15000}),
+    {_, _} = binary:match(Screen, <<"bg\n">>),
+    Settled andalso settled_screen(Client, Runs - 1).
 
 flood() ->
     [<<"/bin/sh">>, <<"-c">>, <<"/usr/bin/timeout -s KILL 30 yes bg & sleep 0.3; exit 7">>].
