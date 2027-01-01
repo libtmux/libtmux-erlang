@@ -699,7 +699,8 @@ short_reply(Config) ->
                     [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>], #{deadline_ms => 60000})}
         end),
         {Command, Fields, ok} = {Command, Fields, file:del_dir(filename:join(Dir, "cut"))}
-    end, [{"new-session", "0"}, {"new-session", "3"}, {"applied", "none"},
+    end, [{"list-commands", "0"}, {"list-commands", "1"},
+          {"new-session", "0"}, {"new-session", "3"}, {"applied", "none"},
           {"#{remain-on-exit}", "0"}, {"#{remain-on-exit}", "6"},
           {"pane_output_generation", "0"}, {"pane_output_generation", "5"},
           {"pane_output_generation", "7"}, {"pane_output_generation", "12"}]).

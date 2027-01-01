@@ -867,7 +867,7 @@ new_operation(Owner, Deadline) ->
       started_us => erlang:monotonic_time(microsecond),
       stage => pending, spec => none, deadline => Deadline, timer => none,
       handle => none, cost => 0, cancel => none, result => none,
-      retired => false, waiters => #{}}.
+      reprobed => false, retired => false, waiters => #{}}.
 
 admit(Id, Owner, {Command, Options, Started}, State) ->
     case submission(Command, Options, Started) of
@@ -1119,13 +1119,26 @@ transport_result(Id, _, _, _, State) ->
                      cleanup => incomplete}, State).
 
 validate_observation(Id, Bytes, #{config := Config} = State) ->
+    #{reprobed := Reprobed, spec := Spec} = Op = operation(Id, State),
     Checked = maybe
         {ok, Pid, _} ?= parse_probe(Bytes),
         tmux_identity:check(maps:get(identity, Config), Pid)
     end,
-    case Checked of
-        ok -> start_stage(Id, command, maps:get(args, maps:get(spec, operation(Id, State))), State);
-        {error, Error} -> finish(Id, before_send(Error), invalidate(State))
+    case {Checked, short_probe(Bytes)} of
+        {ok, _} -> start_stage(Id, command, maps:get(args, Spec), State);
+        {_, true} when not Reprobed ->
+            preflight(Id, put_operation(Id, Op#{reprobed := true}, State));
+        {{error, Error}, true} -> finish(Id, before_send(Error), State);
+        {{error, Error}, false} -> finish(Id, before_send(Error), invalidate(State))
+    end.
+
+%% From tmux 3.7 a daemon that needs over 100 ms for a format stops there, exits
+%% 0 and leaves the rest out. Such a reply does not show another daemon.
+short_probe(Bytes) ->
+    case binary:split(string:trim(Bytes, trailing, "\n"), <<"\t">>, [global]) of
+        [<<>>] -> true;
+        [_, <<>>] -> true;
+        _ -> false
     end.
 
 cancel_operation(Id, Cause, State) ->

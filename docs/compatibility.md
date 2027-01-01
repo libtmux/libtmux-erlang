@@ -49,6 +49,12 @@ The [capability manifest](../capabilities.json) lists each gate's minimum,
 APIs, commands, and refusal or fallback behavior. The endpoint caches its
 observed version. Commands recheck endpoint identity before dispatch.
 
+From tmux 3.7 a slow server can cut the reply to that check short. The library
+then checks once more. If that reply is cut too, the command returns
+`invalid_server_identity` or `invalid_tmux_version` with `submitted => false`,
+and the endpoint stays open. A complete reply from another server returns
+`stale_server` and ends the endpoint.
+
 Configured `command-alias` entries keep tmux's native behavior, including
 overrides of full command names. Identity discovery and preflight use native
 `list-commands`, which has no supported after-hook. Keep that exact spelling
