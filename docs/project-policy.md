@@ -33,9 +33,12 @@ capability need, maintenance assessment and recorded architecture decision.
 Test, build and documentation tools are separate from runtime dependencies.
 
 Support covers tmux 3.3a–3.8b, including intermediate releases, on Linux x86_64
-and arm64. CI uses only the latest stable Erlang/OTP release and samples the
-oldest supported and newest stable tmux releases. Verify upstream releases
-before updating the exact pins. Historical results retain their recorded scope.
+and arm64. CI uses only the latest stable Erlang/OTP release and samples tmux
+3.3a, the oldest supported release, and tmux 3.8. It does not build 3.8b yet,
+the newest stable release
+([issue](https://github.com/libtmux/libtmux-erlang/issues/80)). Verify upstream
+releases before updating the exact pins. Historical results retain their
+recorded scope.
 
 The Linux transport uses the bundled C11 executable for bounded I/O and owned
 process retirement. It is built from packaged source with recorded provenance.
