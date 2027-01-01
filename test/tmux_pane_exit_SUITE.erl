@@ -9,7 +9,8 @@
          respawn_does_not_replace_exit/1,
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
-         replaced_running_pane/1, unread_output/1, replaced_unread_output/1,
+         replaced_running_pane/1, unread_output/1, writing_descendant/1,
+         replaced_unread_output/1,
          slow_exit_read/1, one_deadline/1, concurrent_waits/1,
          stuck_registration/1, late_release/1, busy_exit_read/1, cancelled_wait/1,
          replacement_daemon/1, native_wait_registered_without_hooks/1,
@@ -25,7 +26,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           respawned_before_wait, respawn_does_not_replace_exit, closed_pty_live_deadline,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
-          unread_output, replaced_unread_output, slow_exit_read,
+          unread_output, writing_descendant, replaced_unread_output, slow_exit_read,
           one_deadline, concurrent_waits, stuck_registration, late_release,
           busy_exit_read, cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
           registry_selects_wait_mechanism,
@@ -700,6 +701,16 @@ unread_output(Config) ->
         {ok, #{exit := {status, 7}, pane := Ended}} =
             tmux_pane:wait_exit(Pane, #{deadline_ms => 10000}, Start),
         7 = tmux_model:get(exit_status, Ended)
+    end).
+
+%% A child that writes without a pause keeps the pane alive, and tmux sends no
+%% pane-died event until the child ends.
+writing_descendant(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        Code = <<"IFS= read -r line; /usr/bin/timeout -s KILL 30 yes bg & sleep 0.3; exit 7">>,
+        Pane = job(Window, Fixture, [<<"/bin/sh">>, <<"-c">>, Code]),
+        Start = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [enter]), ok end,
+        {ok, #{exit := {status, 7}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 15000}, Start)
     end).
 
 %% The replacement ends with the same status. The wait must not report it.
