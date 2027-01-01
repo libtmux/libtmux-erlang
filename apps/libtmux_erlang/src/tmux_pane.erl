@@ -468,8 +468,8 @@ published_exit(Server, Target, Until, Generation) ->
                     awaiting_exit -> pending
                 end
             else
-                %% The read changes nothing and the wait has its own deadline.
-                {error, #{code := Code}} when Code =:= deadline; Code =:= busy -> pending;
+                %% Other commands fill the endpoint. The wait has time to read again.
+                {error, #{code := busy}} -> pending;
                 {error, _} = Error -> Error
             end;
         false -> pending

@@ -10,7 +10,7 @@
          deadline_before_action/1, vanished_during_wait/1,
          replaced_running_pane/1, unread_output/1, replaced_unread_output/1,
          slow_exit_read/1, one_deadline/1, concurrent_waits/1,
-         stuck_registration/1, late_release/1, cancelled_wait/1,
+         stuck_registration/1, late_release/1, busy_exit_read/1, cancelled_wait/1,
          replacement_daemon/1, native_wait_registered_without_hooks/1,
          registry_selects_wait_mechanism/1,
          client_daemon_mismatch/1, client_readiness_keeps_endpoint_responsive/1,
@@ -26,7 +26,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           vanished_during_wait, replaced_running_pane,
           unread_output, replaced_unread_output, slow_exit_read,
           one_deadline, concurrent_waits, stuck_registration, late_release,
-          cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
+          busy_exit_read, cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
           registry_selects_wait_mechanism,
           client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
           late_readiness_preserves_result, late_readiness_tolerates_eviction].
@@ -585,6 +585,30 @@ wait_message(Pid) ->
     case process_info(Pid, message_queue_len) of
         {message_queue_len, 0} -> timer:sleep(1), wait_message(Pid);
         {message_queue_len, _} -> ok
+    end.
+
+%% Other commands fill the endpoint when the wait wants to read the pane.
+busy_exit_read(Config) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
+        Pane = job(Window, Fixture, eof_reader()),
+        Start = fun() ->
+            {ok, _} = tmux_pane:kill(Pane),
+            Blocked = fill_endpoint(Server, []),
+            _ = spawn_link(fun() ->
+                timer:sleep(1000),
+                lists:foreach(fun(Operation) -> _ = tmux_operation:cancel(Operation) end, Blocked)
+            end),
+            ok
+        end,
+        {error, #{code := target_gone}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 60000}, Start)
+    end).
+
+fill_endpoint(Server, Blocked) ->
+    {ok, Wait} = tmux_command:raw(<<"wait-for">>, [<<"libtmux-busy">>]),
+    case tmux_operation:start(Server, Wait, #{deadline_ms => 60000}) of
+        {ok, Operation} -> fill_endpoint(Server, [Operation | Blocked]);
+        {error, #{code := busy}} -> Blocked
     end.
 
 %% Run Function with the pane read through a client script. The script finds the
