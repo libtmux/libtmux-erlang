@@ -703,14 +703,19 @@ unread_output(Config) ->
         7 = tmux_model:get(exit_status, Ended)
     end).
 
-%% A child that writes without a pause keeps the pane alive, and tmux sends no
-%% pane-died event until the child ends.
+%% A child that writes without a pause can keep the pane alive, and tmux then
+%% sends no pane-died event until the child ends. tmux can also close the
+%% terminal at the exit, so wait for several programs.
 writing_descendant(Config) ->
     with_window(Config, true, fun(_Server, Window, Fixture) ->
         Code = <<"IFS= read -r line; /usr/bin/timeout -s KILL 30 yes bg & sleep 0.3; exit 7">>,
-        Pane = job(Window, Fixture, [<<"/bin/sh">>, <<"-c">>, Code]),
-        Start = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [enter]), ok end,
-        {ok, #{exit := {status, 7}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 15000}, Start)
+        lists:foreach(fun(_) ->
+            Pane = job(Window, Fixture, [<<"/bin/sh">>, <<"-c">>, Code]),
+            Start = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [enter]), ok end,
+            {ok, #{exit := {status, 7}, pane := Ended}} =
+                tmux_pane:wait_exit(Pane, #{deadline_ms => 15000}, Start),
+            {ok, _} = tmux_pane:kill(Ended)
+        end, lists:seq(1, 4))
     end).
 
 %% The replacement ends with the same status. The wait must not report it.
