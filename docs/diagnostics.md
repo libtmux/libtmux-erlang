@@ -18,7 +18,8 @@ in `capability` and gives its `found`, `required` and `hint` fields. See
 - `target_gone`, `stale_pane` or `stale_server` means the original target
   disappeared or changed. Open a fresh endpoint or capture a fresh pane
   before acting on the replacement. A wait reports a removed or respawned
-  pane without waiting for its deadline.
+  pane without waiting for its deadline, also when that happened before the
+  call. From tmux 3.8 it cannot tell a replacement that ended before the call.
 - `pane_generation_unavailable` means the wait could not confirm the
   original process and terminal. Register the wait while the pane is live.
 - `deadline` means the wait reached its bound, or tmux did not register it

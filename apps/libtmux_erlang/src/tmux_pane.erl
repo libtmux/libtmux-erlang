@@ -275,8 +275,14 @@ returns `remain_on_exit_required`.
 A live wait binds the process and pins its PTY allocation. The owner
 holds that pin through the final read without consuming terminal bytes.
 Respawn returns `stale_pane` and replacement of the daemon returns
-`stale_server`. An exit already published at the first read is a current
-observation. The fast path has no live-generation pin.
+`stale_server`.
+
+The wait is for the process in your row. When the pane was respawned before
+the call, the first read finds another process ID and the call returns
+`stale_pane`. Capture a fresh row with `get/2` to wait for the replacement.
+An exit already published at the first read is a current observation. The fast
+path has no live-generation pin. From tmux 3.8 an ended pane has no process
+ID, so the exit of a replacement that ended before the call is returned.
 
 On tmux 3.8, the wait uses a filtered native `pane-died` event. On older
 supported daemons, it registers a private indexed hook and channel.
@@ -332,12 +338,22 @@ wait_exit(Pane, Options, Start) ->
         {ok, Server, Target} ?= tmux_target:resolve(pane, Pane),
         Until = erlang:monotonic_time(millisecond) + Deadline,
         {ok, State, Generation} ?= exit_state(Server, Target, Until),
+        ok ?= same_process(tmux_model:get(pid, Pane), Generation),
         case State of
             {exited, Ended} when Start =:= none -> exit_result(Server, Target, Until, Generation, Ended);
             {exited, _} -> {error, #{code => target_already_exited, outcome => not_started}};
             awaiting_exit -> await_exit(Server, Target, Until, Start, Generation)
         end
     end.
+
+%% The caller waits for the process in its row. tmux 3.8 prints no process ID
+%% for an ended pane.
+same_process(Expected, #{pid := Read}) when is_integer(Expected), Read =/= <<>> ->
+    case integer_to_binary(Expected) of
+        Read -> ok;
+        _ -> {error, #{code => stale_pane}}
+    end;
+same_process(_, _) -> ok.
 
 exit_deadline(Options) when is_map(Options) ->
     case maps:keys(maps:without([deadline_ms], Options)) of

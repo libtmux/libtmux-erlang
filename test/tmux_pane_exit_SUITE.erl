@@ -5,7 +5,8 @@
          waits_after_pty_closes/1, closed_pty_requires_generation/1,
          fast_eof_before_watch/1, retention_required/1, deadline/1,
          vanished_pane/1, invalid_options/1, hook_removed/1,
-         caller_death_removes_hook/1, respawn_does_not_replace_exit/1,
+         caller_death_removes_hook/1, respawned_before_wait/1,
+         respawn_does_not_replace_exit/1,
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
          replaced_running_pane/1, unread_output/1, replaced_unread_output/1,
@@ -21,7 +22,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           waits_after_pty_closes, closed_pty_requires_generation,
           fast_eof_before_watch, retention_required, deadline, vanished_pane,
           invalid_options, hook_removed, caller_death_removes_hook,
-          respawn_does_not_replace_exit, closed_pty_live_deadline,
+          respawned_before_wait, respawn_does_not_replace_exit, closed_pty_live_deadline,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
           unread_output, replaced_unread_output, slow_exit_read,
@@ -703,7 +704,7 @@ unread_output(Config) ->
 
 %% The replacement ends with the same status. The wait must not report it.
 replaced_unread_output(Config) ->
-    with_window(Config, true, fun(_Server, Window, Fixture) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
         #{server_pid := Daemon} = tmux_test_fixture:info(Fixture),
         {Argv, Fifos} = tmux_test_fixture:unread_writer(),
         Pane = job(Window, Fixture, Argv),
@@ -711,7 +712,8 @@ replaced_unread_output(Config) ->
             ok = tmux_test_fixture:unread_exit({Daemon, Fifos}),
             {ok, _} = tmux_pane:respawn(Pane, #{force => true,
                 launch => #{argv => [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>]}}),
-            {ok, #{exit := {status, 7}}} = tmux_pane:wait_exit(Pane, #{}),
+            {ok, Current} = tmux_pane:get(Server, tmux_model:get(id, Pane)),
+            {ok, #{exit := {status, 7}}} = tmux_pane:wait_exit(Current, #{}),
             ok
         end,
         {error, #{code := stale_pane}} =
@@ -1058,8 +1060,27 @@ hook_entries(Pane) ->
         {ok, Entries} -> Entries
     end.
 
+%% The row names the process that the caller waits for. tmux 3.8 prints no
+%% process ID for a replacement that has ended.
+respawned_before_wait(Config) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
+        Pane = job(Window, Fixture, eof_reader()),
+        {ok, _} = tmux_pane:respawn(Pane, #{force => true,
+            launch => #{argv => [<<"/bin/sh">>, <<"-c">>, <<"IFS= read -r line; exit 42">>]}}),
+        {ok, Current} = tmux_pane:get(Server, tmux_model:get(id, Pane)),
+        ok = tmux_test_fixture:track_process(Fixture, tmux_model:get(pid, Current)),
+        {error, #{code := stale_pane}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}),
+        {ok, _} = tmux_pane:send_keys(Current, [enter]),
+        {ok, #{exit := {status, 42}}} = tmux_pane:wait_exit(Current, #{deadline_ms => 10000}),
+        {ok, Version} = tmux_server:version(Server),
+        case tmux_version:at_least(Version, {3, 8}) of
+            true -> ok;
+            false -> {error, #{code := stale_pane}} = tmux_pane:wait_exit(Pane, #{})
+        end
+    end).
+
 respawn_does_not_replace_exit(Config) ->
-    with_window(Config, true, fun(_Server, Window, Fixture) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
         lists:foreach(fun(Force) ->
             Pane = job(Window, Fixture, eof_reader()),
             {Waiter, Monitor} = paused_waiter(Pane),
@@ -1072,8 +1093,9 @@ respawn_does_not_replace_exit(Config) ->
                 end,
                 {ok, _} = tmux_pane:respawn(Pane, #{force => Force,
                     launch => #{argv => [<<"/bin/sh">>, <<"-c">>, <<"exit 23">>]}}),
+                {ok, Current} = tmux_pane:get(Server, tmux_model:get(id, Pane)),
                 {ok, #{exit := {status, 23}, pane := Replacement}} =
-                    tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}),
+                    tmux_pane:wait_exit(Current, #{deadline_ms => 5000}),
                 true = tmux_model:get(pid, Pane) =/= tmux_model:get(pid, Replacement),
                 Waiter ! resume,
                 Result = receive {Waiter, Result0} -> Result0
