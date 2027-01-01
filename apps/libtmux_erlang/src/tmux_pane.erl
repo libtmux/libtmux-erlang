@@ -287,6 +287,15 @@ ID, so the exit of a replacement that ended before the call is returned.
 On tmux 3.8, the wait uses a filtered native `pane-died` event. On older
 supported daemons, it registers a private indexed hook and channel.
 Both paths recheck native state before acting on an exit notification.
+
+Before tmux 3.8 the private hook hides a `pane-died` hook of the window or
+the global table while the wait runs, so yours does not run for an exit that
+happens then. At its end the wait keeps the hooks that are set on the pane
+itself. If one was added meanwhile, an entry that does nothing can stay at
+index 0. Before tmux 3.5 an empty `pane-died` array stays on the pane and goes
+on hiding your hook. Call `tmux_hook:unset(Pane, <<"pane-died">>)` after the
+wait to remove it.
+
 The wait also checks ten times a second, without a tmux command, that the
 process and its terminal still exist. It reads the pane once either has gone.
 

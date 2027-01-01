@@ -8,6 +8,8 @@
 %% output capacity of their endpoint and block its other commands.
 -define(WAIT_LIMITS, #{max_stdout => 4096, max_stderr => 4096}).
 -define(LIST_LIMITS, #{max_stdout => 8192, max_stderr => 4096}).
+%% Index 0 of a pane-died array that the wait adds to a pane. It does nothing.
+-define(ARRAY_MARK, <<"if-shell -F 0 libtmux-exit">>).
 %% Interval between checks of the caller while tmux registers the wait.
 -define(CALLER_CHECK_MS, 100).
 
@@ -150,9 +152,42 @@ signal_on_exit(#{server := Server, target := Target, channel := Channel,
             [<<"-p">>, <<"-t">>, Target, <<"--">>, Hook, Signal]),
         {ok, Check} ?= tmux_command:raw(<<"if-shell">>,
             [<<"-F">>, <<"-t">>, Target, <<"--">>, Ready, Signal]),
-        {ok, Sequence} ?= tmux_command:sequence([Set, Check]),
+        {ok, Mark} ?= mark_array(Server, Target),
+        {ok, Sequence} ?= tmux_command:sequence(Mark ++ [Set, Check]),
         {ok, _} ?= tmux_target:submit(Server, Sequence, #{deadline_ms => 900}),
         {ok, Operation}
+    end.
+
+%% A pane-died array on the pane hides the array of its window and the global
+%% one, also when it is empty. tmux sets the mark only on a pane without one.
+mark_array(Server, Target) ->
+    maybe
+        {ok, Version} ?= tmux_server:version(Server),
+        %% Before 3.5 tmux prints nothing for a whole array.
+        true ?= tmux_version:at_least(Version, {3, 5}),
+        {ok, Mark} ?= tmux_command:raw(<<"set-option">>,
+            [<<"-p">>, <<"-o">>, <<"-q">>, <<"-t">>, Target, <<"--">>, <<"pane-died">>, ?ARRAY_MARK]),
+        {ok, [Mark]}
+    else
+        false -> {ok, []};
+        {error, _} = Error -> Error
+    end.
+
+%% Remove the array with the last entry besides the mark, in one tmux command,
+%% so that a hook added meanwhile stays.
+remove_hook(#{server := Server, target := Target, hook := Hook}) ->
+    OnlyMark = <<"#{==:#{pane-died},", ?ARRAY_MARK/binary, "}">>,
+    Unset = fun(Name) ->
+        tmux_command:raw(<<"set-hook">>, [<<"-p">>, <<"-u">>, <<"-t">>, Target, <<"--">>, Name])
+    end,
+    maybe
+        {ok, Entry} ?= Unset(Hook),
+        {ok, Array} ?= Unset(<<"pane-died">>),
+        {ok, Action} ?= tmux_command:to_config(Array),
+        {ok, Remove} ?= tmux_command:raw(<<"if-shell">>,
+            [<<"-F">>, <<"-t">>, Target, <<"--">>, OnlyMark, Action]),
+        {ok, Sequence} ?= tmux_command:sequence([Entry, Remove]),
+        tmux_target:submit(Server, Sequence, #{deadline_ms => 900})
     end.
 
 %% The native listing proves this exact client registered, rather than merely exec'd.
@@ -220,14 +255,10 @@ handle_info({'DOWN', Monitor, process, _, _}, #{owner_monitor := Monitor} = Stat
 handle_info(_, State) -> {noreply, State}.
 
 -spec terminate(term(), map()) -> ok.
-terminate(_, #{server := Server, target := Target, hook := Hook,
-               operation := Operation, holder := Holder, native := Native}) ->
+terminate(_, #{operation := Operation, holder := Holder, native := Native} = State) ->
     case Native of
         true -> ok;
-        false ->
-            _ = tmux_target:run(Server, <<"set-hook">>,
-                [<<"-p">>, <<"-u">>, <<"-t">>, Target, <<"--">>, Hook], #{deadline_ms => 900}),
-            ok
+        false -> _ = remove_hook(State), ok
     end,
     case Operation of
         none -> ok;

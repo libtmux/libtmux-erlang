@@ -4,7 +4,7 @@
          exit_status/1, waits_for_a_running_pane/1, killed_by_signal/1,
          waits_after_pty_closes/1, closed_pty_requires_generation/1,
          fast_eof_before_watch/1, retention_required/1, deadline/1,
-         vanished_pane/1, invalid_options/1, hook_removed/1,
+         vanished_pane/1, invalid_options/1, hook_removed/1, keeps_other_hooks/1,
          caller_death_removes_hook/1, respawned_before_wait/1,
          respawn_does_not_replace_exit/1,
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
@@ -21,7 +21,7 @@
 all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           waits_after_pty_closes, closed_pty_requires_generation,
           fast_eof_before_watch, retention_required, deadline, vanished_pane,
-          invalid_options, hook_removed, caller_death_removes_hook,
+          invalid_options, hook_removed, keeps_other_hooks, caller_death_removes_hook,
           respawned_before_wait, respawn_does_not_replace_exit, closed_pty_live_deadline,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
@@ -829,6 +829,78 @@ hook_removed(Config) ->
         end
     end).
 
+%% A wait leaves the hooks of the pane as it found them, also when two waits
+%% overlap or another client adds a hook meanwhile.
+keeps_other_hooks(Config) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
+        {ok, Version} = tmux_server:version(Server),
+        Local = fun(Pane) -> tmux_hook:get(Pane, <<"pane-died">>, #{}) end,
+        %% Before 3.5 tmux cannot tell in one command that an array is empty.
+        Absent = case tmux_version:at_least(Version, {3, 5}) of
+            true -> none;
+            false -> {ok, #{}}
+        end,
+        {ok, Note} = tmux_command:raw(<<"set-option">>,
+            [<<"-g">>, <<"-a">>, <<"-F">>, <<"@died">>, <<"#{hook_pane} ">>]),
+        {ok, _} = tmux_hook:set({window_defaults, Server}, {<<"pane-died">>, 0}, Note),
+        Pane = job(Window, Fixture, eof_reader()),
+        none = Local(Pane),
+        End = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]), ok end,
+        {ok, #{exit := {status, 0}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}, End),
+        case tmux_version:at_least(Version, {3, 8}) of
+            true -> none = Local(Pane);
+            false -> Absent = Local(Pane)
+        end,
+        {ok, _} = tmux_pane:respawn(Pane, #{launch => #{argv => [<<"/bin/true">>]}}),
+        case Local(Pane) of
+            none -> await_died(Fixture, tmux_model:get(id, Pane));
+            {ok, #{}} -> ok
+        end,
+        Both = job(Window, Fixture, eof_reader()),
+        [First, Second] = [owned_waiter(Both) || _ <- [first, second]],
+        Registered = map_size(hook_entries(Both)),
+        end_waiter(First),
+        true = map_size(hook_entries(Both)) =:= max(0, Registered - 1),
+        end_waiter(Second),
+        case tmux_version:at_least(Version, {3, 8}) of
+            true -> none = Local(Both);
+            false -> Absent = Local(Both)
+        end,
+        Waiter = owned_waiter(Both),
+        {ok, _} = tmux_hook:append(Both, <<"pane-died">>, Note),
+        end_waiter(Waiter),
+        [<<"set-option", _/binary>>] = maps:values(hook_entries(Both)),
+        {ok, _} = tmux_hook:clear(Both, <<"pane-died">>),
+        end_waiter(owned_waiter(Both)),
+        {ok, Left} = Local(Both),
+        0 = map_size(Left)
+    end).
+
+await_died(Fixture, Id) -> await_died(Fixture, Id, erlang:monotonic_time(millisecond) + 5000).
+
+await_died(Fixture, Id, Until) ->
+    {ok, #{stdout := Output}} = tmux_test_fixture:command(Fixture,
+        [<<"show-option">>, <<"-gqv">>, <<"@died">>]),
+    case {binary:match(Output, Id), erlang:monotonic_time(millisecond) < Until} of
+        {nomatch, true} -> timer:sleep(20), await_died(Fixture, Id, Until);
+        {nomatch, false} -> ct:fail({global_hook_hidden, Output});
+        _ -> ok
+    end.
+
+owned_waiter(Pane) ->
+    Before = supervised_pids(),
+    {Waiter, Monitor} = paused_waiter(Pane),
+    [Owner] = [Pid || {_, Pid, _, [tmux_pane_exit_owner]} <- supervisor:which_children(tmux_sup),
+                      is_pid(Pid), not lists:member(Pid, Before)],
+    {Waiter, Monitor, Owner, monitor(process, Owner)}.
+
+end_waiter({Waiter, Monitor, Owner, OwnerMonitor}) ->
+    exit(Waiter, kill),
+    wait_down(Waiter, Monitor),
+    receive {'DOWN', OwnerMonitor, process, Owner, _} -> ok
+    after 5000 -> ct:fail({wait_owner_survived, Owner})
+    end.
+
 native_wait_registered_without_hooks(Config) ->
     with_window(Config, true, fun(Server, Window, Fixture) ->
         {ok, Version} = tmux_server:version(Server),
@@ -1054,10 +1126,12 @@ event_waiters(Server, Fixture) ->
             Waiters
     end.
 
+%% The wait's entries without the mark of an array that it added.
 hook_entries(Pane) ->
     case tmux_hook:get(Pane, <<"pane-died">>, #{}) of
         none -> #{};
-        {ok, Entries} -> Entries
+        {ok, Entries} ->
+            maps:filter(fun(_, Text) -> Text =/= <<"if-shell -F 0 libtmux-exit">> end, Entries)
     end.
 
 %% The row names the process that the caller waits for. tmux 3.8 prints no
