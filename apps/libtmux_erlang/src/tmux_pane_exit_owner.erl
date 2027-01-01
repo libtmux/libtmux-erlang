@@ -153,9 +153,21 @@ signal_on_exit(#{server := Server, target := Target, channel := Channel,
         {ok, Check} ?= tmux_command:raw(<<"if-shell">>,
             [<<"-F">>, <<"-t">>, Target, <<"--">>, Ready, Signal]),
         {ok, Mark} ?= mark_array(Server, Target),
-        {ok, Sequence} ?= tmux_command:sequence(Mark ++ [Set, Check]),
-        {ok, _} ?= tmux_target:submit(Server, Sequence, #{deadline_ms => 900}),
+        {ok, _} ?= register_hook(Server, Mark, [Set, Check],
+                                 erlang:monotonic_time(millisecond) + 900),
         {ok, Operation}
+    end.
+
+%% A failing after-set-option hook of the user fails the client, although tmux
+%% has set the mark. Register again without it.
+register_hook(Server, Mark, Hook, Until) ->
+    maybe
+        {ok, Sequence} ?= tmux_command:sequence(Mark ++ Hook),
+        case tmux_target:submit(Server, Sequence, #{deadline_ms => max(1, time_left(Until))}) of
+            {error, #{code := command_error}} when Mark =/= [] ->
+                register_hook(Server, [], Hook, Until);
+            Result -> Result
+        end
     end.
 
 %% A pane-died array on the pane hides the array of its window and the global

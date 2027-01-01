@@ -5,7 +5,8 @@
          waits_after_pty_closes/1, closed_pty_requires_generation/1,
          fast_eof_before_watch/1, retention_required/1, deadline/1,
          vanished_pane/1, invalid_options/1, hook_removed/1, keeps_other_hooks/1,
-         caller_death_removes_hook/1, respawned_before_wait/1, row_without_process/1,
+         caller_death_removes_hook/1, respawned_before_wait/1,
+         row_without_process/1, failing_option_hook/1,
          respawn_does_not_replace_exit/1,
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
@@ -23,7 +24,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           waits_after_pty_closes, closed_pty_requires_generation,
           fast_eof_before_watch, retention_required, deadline, vanished_pane,
           invalid_options, hook_removed, keeps_other_hooks, caller_death_removes_hook,
-          respawned_before_wait, row_without_process,
+          respawned_before_wait, row_without_process, failing_option_hook,
           respawn_does_not_replace_exit, closed_pty_live_deadline,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
@@ -909,6 +910,21 @@ absent_array(Version) ->
         true -> none;
         false -> {ok, #{}}
     end.
+
+%% A failing hook of the user fails the command that sets the private hook,
+%% although tmux has run it. The wait goes on and still removes the array.
+failing_option_hook(Config) ->
+    removed_in_time(fun() -> with_window(Config, true, fun(Server, Window, Fixture) ->
+        {ok, Version} = tmux_server:version(Server),
+        Pane = job(Window, Fixture, eof_reader()),
+        {ok, #{exit_status := 0}} = tmux_test_fixture:command(Fixture,
+            [<<"set-hook">>, <<"-g">>, <<"after-set-option">>, <<"run-shell 'exit 1'">>]),
+        End = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]), ok end,
+        {ok, #{exit := {status, 0}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}, End),
+        ok = no_private_hook(hook_entries(Pane)),
+        Absent = absent_array(Version),
+        Absent = tmux_hook:get(Pane, <<"pane-died">>, #{})
+    end) end, 5).
 
 await_died(Fixture, Id) -> await_died(Fixture, Id, erlang:monotonic_time(millisecond) + 5000).
 
