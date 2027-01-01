@@ -1266,8 +1266,10 @@ begin_close(State) ->
         _ -> ok
     end,
     Next = expire_leases(Closing#{phase => closing}),
+    %% Each cancelled operation can push a retired one out of the retained results.
+    Active = [Id || Id := #{retired := false} <- maps:get(operations, Next)],
     Cancelled = lists:foldl(fun(Id, Acc) -> cancel_operation(Id, server_closed, Acc) end,
-                            Next, maps:keys(maps:get(operations, Next))),
+                            Next, Active),
     case maps:get(close_timer, Cancelled) of
         none -> Cancelled#{close_timer => erlang:start_timer(900, self(), close)};
         _ -> Cancelled

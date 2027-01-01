@@ -1,7 +1,7 @@
 -module(tmux_server_SUITE).
 -compile(nowarn_missing_spec).
 -export([all/0, init_per_suite/1, end_per_suite/1,
-         borrowed_commands/1, cancellation/1, client_deadline/1,
+         borrowed_commands/1, cancellation/1, client_deadline/1, full_endpoint_close/1,
          operation_owner/1, stale_endpoint/1,
          replacement_endpoint/1, retirement_requests/1,
          ownership_transfer/1, transfer_timeout/1, endpoint_owner/1, admission_limits/1, result_retention/1,
@@ -10,7 +10,7 @@
          typed_kill_dispatch_replacement/1]).
 
 %% Outer: real tmux commands, operation ownership and borrowed-server survival.
-all() -> [borrowed_commands, cancellation, client_deadline,
+all() -> [borrowed_commands, cancellation, client_deadline, full_endpoint_close,
           operation_owner, stale_endpoint,
           replacement_endpoint, retirement_requests,
           ownership_transfer, transfer_timeout, endpoint_owner, admission_limits, result_retention,
@@ -259,6 +259,23 @@ cancellation(Config) ->
     end).
 
 raw(Name, Arguments) -> {ok, Command} = tmux_command:raw(Name, Arguments), Command.
+
+%% Every cancelled operation pushes one of the 64 retained results out.
+full_endpoint_close(Config) ->
+    with_server(Config, fun(Server, _Fixture) ->
+        lists:foreach(fun(_) ->
+            {ok, _} = tmux_target:run(Server, <<"display-message">>, [<<"-p">>, <<"kept">>], #{})
+        end, lists:seq(1, 64)),
+        fill_endpoint(Server),
+        ok = tmux_server:close(Server)
+    end).
+
+fill_endpoint(Server) ->
+    case tmux_operation:start(Server, raw(<<"wait-for">>, [<<"full">>]), #{deadline_ms => 60000}) of
+        {ok, _} -> fill_endpoint(Server);
+        {error, #{code := busy}} -> ok
+    end.
+
 %% The client ends at the operation's deadline before the endpoint's own timer.
 client_deadline(Config) ->
     with_server(Config, fun(Server, _Fixture) ->
