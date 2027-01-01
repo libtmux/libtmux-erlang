@@ -43,14 +43,24 @@
   `deadline_ms` has left. The tmux version check, the server start, the
   terminal hold and the registration of the exit wait had 900 ms each, so a
   slow host failed runs that fit their deadline.
-- Give tmux up to 5 seconds of the deadline to register a
-  `tmux_pane:wait_exit/2`, in place of 900 ms.
+- Return `stale_pane` from `tmux_pane:wait_exit/2` when the pane was respawned
+  before the call. It waited for the replacement and returned that exit. To
+  wait for the replacement, capture a fresh pane with `tmux_pane:get/2`. tmux
+  from 3.8 does not show that a replacement which ended before the call is
+  another program.
+- From tmux 3.8, give the server up to 5 seconds of the deadline to register a
+  `tmux_pane:wait_exit/2`, in place of 900 ms. Before tmux 3.8 the command that
+  sets the private hook keeps its 900 ms.
+- Keep a `pane-died` hook of the window or the global table working after a
+  `tmux_pane:wait_exit/2` on tmux 3.5 to 3.7c. The wait left an empty array on
+  the pane, which hides them. It still does on tmux 3.3a and 3.4
+  ([issue 81](https://github.com/libtmux/libtmux-erlang/issues/81)).
 - Count `deadline_ms` of `tmux_pane:wait_exit/2` from its first read of the
   pane. It started after that read. The reads of a call share 2,500 ms after
   the deadline, in place of 2,500 ms each.
 - Run more than three `tmux_pane:wait_exit/2` calls on one endpoint at a time.
   Three used its output capacity, so a fourth wait and other commands got
-  `deadline`.
+  `deadline`. About 30 can start together; with more, some return `busy`.
 - Raise the default `max_bytes` of `tmux_program` from 65,536 to 131,072, which
   holds a full default terminal of one-byte characters. A screen between the
   two sizes is now returned where it was `output_limit`. Pass
@@ -71,11 +81,16 @@
   `tmux_program:run/3` returned `unsupported_option_catalogue` there, as on
   tmux 3.8a and 3.8b.
 - Look up the options, hooks and commands of tmux 3.8a and 3.8b.
-- Read the pane of a program once more when tmux cuts a reply short. tmux from
-  3.7 does so when a format takes over 100 ms, and the run failed with
-  `program_generation_changed` or another error.
-- Close an endpoint that holds its 64 operations. `tmux_server:close/1` returned
-  `server_expired`, and the endpoint process crashed.
+- Read most replies of a program's run once more when tmux cuts them short. tmux
+  from 3.7 does so when a format takes over 100 ms, and the run failed with
+  `program_generation_changed` or another error. The program guide lists what
+  can still fail.
+- Keep an endpoint open when tmux cuts the reply to the identity check before a
+  command short. The check is repeated once. One such reply ended the endpoint,
+  and its later calls returned `stale_reference`.
+- Close an endpoint that holds 64 operations and 64 finished results.
+  `tmux_server:close/1` returned `server_expired`, and the endpoint process
+  crashed.
 - Return `deadline` for an operation whose tmux client reaches the deadline
   before the endpoint does. The code could be `timeout`.
 - Finish the cleanup of a private server whose start ends early. tmux can leave
