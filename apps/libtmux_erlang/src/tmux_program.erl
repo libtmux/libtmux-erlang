@@ -28,7 +28,11 @@ example, capture limits and cleanup recovery.
 -doc "A handle for one owned program and its retained result.".
 -opaque t() :: tmux_program_owner:t().
 
--doc "Resource limits and environment for an owned launch.".
+-doc """
+Resource limits and environment for an owned launch. tmux supplies PATH, SHELL,
+PWD, TERM and its own variables after it has merged `env`, so values for those
+do not reach the program. Its PATH is the PATH of the Erlang node.
+""".
 -type options() :: #{cwd => binary(), env => #{binary() => binary()},
     width => 1..65535, height => 1..65535, history_lines => 0..65535,
     max_bytes => 1..262144, deadline_ms => 1..600000}.

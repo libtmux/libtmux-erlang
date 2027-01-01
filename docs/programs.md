@@ -110,17 +110,30 @@ such a pane.
 
 tmux from 3.7
 [cuts a reply short](https://github.com/tmux/tmux/blob/3.8/format.c#L4748-L4764)
-when a format takes it more than 100 ms. The run reads such a reply once more.
-If that one is cut too, the run can fail with `program_generation_changed`,
-`program_launch_unverified`, `invalid_program_capture`, `invalid_pane_state` or
-`pane_generation_unavailable`, although the pane is unchanged.
+when a format takes it more than 100 ms. The run reads most replies once more:
+the server's identity before each command, the new pane, the pane's state, the
+answer to an action and the screen. It fails, although the pane is unchanged,
+when
+
+- a reply that it does not read again is cut: the first one from its server
+  (`startup_binding_changed`) or one with the pane's fields (`target_gone`,
+  `invalid_value`, `invalid_scalar_observation` or `invalid_observation`). See
+  [issue 82](https://github.com/libtmux/libtmux-erlang/issues/82).
+- the second reply is cut too: `invalid_server_identity`,
+  `invalid_tmux_version`, `program_generation_changed`,
+  `program_launch_unverified`, `invalid_program_capture`, `invalid_pane_state`
+  or `pane_generation_unavailable`.
 
 The run's server reads no tmux configuration, so your hooks and options do not
 apply to it. A hook that the program or another client sets on that server can
 fail the run or add text to its screen.
 
 The program inherits the environment of the Erlang node. `env` adds to it or
-replaces variables.
+replaces variables, except for those that tmux supplies: `PATH`, `SHELL`,
+`PWD`, `TERM`, `TERM_PROGRAM`, `COLORTERM`, `TMUX` and `TMUX_PANE`. The
+program gets the node's `PATH`. To set another one, start the program with
+`/usr/bin/env`, for example
+`[<<"/usr/bin/env">>, <<"PATH=/opt/tools/bin:/usr/bin">>, <<"tool">>]`.
 
 | Option | Default |
 | --- | --- |
