@@ -82,7 +82,9 @@ int main(int argc, char **argv)
     const char *slow = getenv("LIBTMUX_TEST_PROGRAM_SLOW");
     const char *paused = getenv("LIBTMUX_TEST_PROGRAM_PAUSE");
     const char *cut = getenv("LIBTMUX_TEST_PROGRAM_CUT");
-    if (blocked == NULL && slow == NULL && paused == NULL && cut == NULL)
+    const char *daemon = getenv("LIBTMUX_TEST_PROGRAM_DAEMON");
+    static char probe[64];
+    if (blocked == NULL && slow == NULL && paused == NULL && cut == NULL && daemon == NULL)
         blocked = "new-session";
     for (int index = 1; index < argc; index++) {
         if (paused != NULL && strcmp(argv[index], paused) == 0) {
@@ -93,7 +95,13 @@ int main(int argc, char **argv)
             cut_start(cut, socket);
             break;
         }
-        if (slow != NULL && strcmp(argv[index], slow) == 0) {
+        if (daemon != NULL && strcmp(argv[index], "#{pid}\t#{version}") == 0) {
+            /* Report another release for the daemon. */
+            int size = snprintf(probe, sizeof probe, "#{pid}\t%s", daemon);
+            if (size < 0 || (size_t)size >= sizeof probe)
+                return 64;
+            argv[index] = probe;
+        } else if (slow != NULL && strcmp(argv[index], slow) == 0) {
             /* Outlast a sub-second bound on one setup step. */
             struct timespec delay = {.tv_sec = 1, .tv_nsec = 200000000};
             while (nanosleep(&delay, &delay) < 0 && errno == EINTR)

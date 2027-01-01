@@ -198,13 +198,25 @@ run_owned(Server, #{history_lines := History} = Config, Context) ->
         {ok, Version} ?= tmux_server:version(Server),
         ok ?= tmux_capability:require(Version, program_owned),
         {ok, #{endpoint := #{socket_path := Path}}} ?= tmux_server:observation_context(Server),
-        {ok, _} ?= tmux_option:set({session_defaults, Server}, <<"history-limit">>, integer_to_binary(History)),
-        {ok, _} ?= tmux_option:set({window_defaults, Server}, <<"remain-on-exit">>, <<"on">>),
-        {ok, _} ?= tmux_option:set({window_defaults, Server}, <<"remain-on-exit-format">>, <<>>),
+        {ok, Defaults} ?= pane_defaults(History),
+        {ok, _} ?= submit(Server, Defaults, Config, 64),
         {ok, Spawn} ?= spawn_command(Path, Config),
         {ok, #{stdout := Spawned}} ?= submit(Server, Spawn, Config, 64),
         {ok, Target} ?= program_target(Server, Spawned, Config),
         hold_terminal(Target, Config, Context)
+    end.
+
+%% tmux_option refuses a release without a catalogue entry. A run needs only
+%% these options, which every release with program_owned has.
+pane_defaults(History) ->
+    maybe
+        {ok, Limit} ?= tmux_command:raw(<<"set-option">>,
+            [<<"-g">>, <<"history-limit">>, integer_to_binary(History)]),
+        {ok, Retain} ?= tmux_command:raw(<<"set-option">>,
+            [<<"-g">>, <<"-w">>, <<"remain-on-exit">>, <<"on">>]),
+        {ok, Message} ?= tmux_command:raw(<<"set-option">>,
+            [<<"-g">>, <<"-w">>, <<"remain-on-exit-format">>, <<>>]),
+        tmux_command:sequence([Limit, Retain, Message])
     end.
 
 hold_terminal(#{tty := Tty} = Target, #{helper := Helper, deadline := Deadline} = Config,

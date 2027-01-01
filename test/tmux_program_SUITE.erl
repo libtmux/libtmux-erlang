@@ -7,7 +7,7 @@
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
          default_capture/1, unread_output/1, replaced_unread_output/1,
          writing_descendant/1, removed_pane/1, closed_terminal/1, cut_start/1,
-         emptied_pane/1]).
+         emptied_pane/1, unlisted_release/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
 %% answers the cursor position request after it has read what came before.
@@ -24,7 +24,7 @@ groups() ->
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup, unread_output, replaced_unread_output,
                      writing_descendant, removed_pane, closed_terminal, cut_start,
-                     emptied_pane]}].
+                     emptied_pane, unlisted_release]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -667,6 +667,19 @@ slow_setup(Config) ->
                 {Step, tmux_program:run(Fixture, Argv, #{deadline_ms => 60000})}
         end)
     end, ["-V", "start-server", "wait-for", "display-message"]).
+
+%% The run needs no entry for the release in the option catalogue.
+unlisted_release(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Fixture = compile_fixture(Config, "setup"),
+    Env = [{"LIBTMUX_TEST_PROGRAM_REAL", binary_to_list(Executable)},
+           {"LIBTMUX_TEST_PROGRAM_VERSION", "tmux 3.99"},
+           {"LIBTMUX_TEST_PROGRAM_DAEMON", "3.99"}],
+    with_env(Env, fun() ->
+        {ok, #{exit := {status, 7}, history := #{limit := 50}, cleanup := complete}} =
+            tmux_program:run(Fixture, [<<"/bin/sh">>, <<"-c">>, <<"exit 7">>],
+                             #{history_lines => 50, deadline_ms => 60000})
+    end).
 
 %% respawn-pane -E ends the program and leaves its pane empty, with the same ID
 %% and terminal, for text from any client. The second run ends its client at the byte limit.
