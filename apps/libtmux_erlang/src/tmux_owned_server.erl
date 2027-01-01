@@ -511,12 +511,12 @@ own_socket(_, Info, Recorded) ->
         _ -> {error, socket_changed}
     end.
 
-%% tmux creates this empty file to start a daemon and removes it once the
-%% daemon listens.
+%% tmux creates this file to start a daemon and removes it once the daemon
+%% listens.
 remove_lock(Socket, none) ->
     Lock = <<Socket/binary, ".lock">>,
     case file:read_link_info(Lock) of
-        {ok, #file_info{type = regular, size = 0}} ->
+        {ok, #file_info{type = regular}} ->
             maybe
                 {error, Reason} ?= file:delete(Lock),
                 {error, {lock_delete, Reason}}
