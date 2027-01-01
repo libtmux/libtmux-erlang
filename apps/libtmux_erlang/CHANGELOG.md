@@ -71,7 +71,8 @@
   closes, and `tmux_program:run/3` and `tmux_pane:wait_exit/2` hold that
   terminal. Both used their whole deadline, then returned `deadline` or
   `exit_status_unavailable`. The pane that `wait_exit/2` returns can now have
-  `dead => false`.
+  `dead => false`. Both still wait until tmux has written the output to a pipe
+  that is set on the pane, within the deadline.
 - Tell from `screen_settled` in the result of `tmux_program:run/3` and `await/2`
   whether output was still arriving at the last read of the screen. It is
   `false` when a child of the program writes without a pause while the terminal
