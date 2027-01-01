@@ -74,8 +74,9 @@
   `dead => false`.
 - Tell from `screen_settled` in the result of `tmux_program:run/3` and `await/2`
   whether output was still arriving at the last read of the screen. It is
-  `false` when a child of the program writes without a pause. The run then
-  returns about a second after it first read the screen.
+  `false` when a child of the program writes without a pause while the terminal
+  stays open. The run then returns about a second after it first read the
+  screen.
 - Report a pane that is removed or respawned while `tmux_program:run/3` or
   `tmux_pane:wait_exit/2` waits, in place of waiting for the deadline first. A
   run whose pane is removed returns `target_gone`; it returned `deadline`.
