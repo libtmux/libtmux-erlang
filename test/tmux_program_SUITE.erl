@@ -7,7 +7,7 @@
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
          default_capture/1, unread_output/1, replaced_unread_output/1,
          writing_descendant/1, removed_pane/1, closed_terminal/1, cut_start/1,
-         emptied_pane/1, unlisted_release/1, short_reply/1]).
+         emptied_pane/1, unlisted_release/1, short_reply/1, lost_terminal_hold/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
 %% answers the cursor position request after it has read what came before.
@@ -24,7 +24,7 @@ groups() ->
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup, unread_output, replaced_unread_output,
                      writing_descendant, removed_pane, closed_terminal, cut_start,
-                     emptied_pane, unlisted_release, short_reply]}].
+                     emptied_pane, unlisted_release, short_reply, lost_terminal_hold]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -721,6 +721,26 @@ short_client() ->
       "  fi;;\n"
       "esac\n"
       "exec \"$dir/tmux\" \"$@\"\n">>.
+
+%% Without the hold, another pane can take the name of the program's terminal.
+lost_terminal_hold(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    {ok, {program, Controller, _, _} = Program} = tmux_program:start(Executable,
+        [<<"/bin/sh">>, <<"-c">>, <<"IFS= read -r line; exit 7">>], #{deadline_ms => 60000}),
+    try
+        {ok, #{state := released}} = tmux_program:await_started(Program, infinity),
+        #{terminal_holder := Holder} = sys:get_state(Controller),
+        {ok, #{child_pid := Child}} = tmux_transport:status(Holder),
+        {ok, Identity} = tmux_identity:observe(Child),
+        {ok, #{exit_status := 0}} = tmux_transport:run(<<"/bin/kill">>,
+            [<<"-KILL">>, integer_to_binary(Child)], #{timeout_ms => 5000}),
+        await_condition(fun() -> tmux_identity:check(Identity, Child) =/= ok end,
+                        erlang:monotonic_time(millisecond) + 5000),
+        {ok, _} = tmux_program:send_text(Program, <<"\n">>),
+        {error, #{code := program_terminal_unavailable, cleanup := complete}} =
+            tmux_program:await(Program, infinity)
+    after retire_program(Program)
+    end.
 
 %% respawn-pane -E ends the program and leaves its pane empty, with the same ID
 %% and terminal, for text from any client. The second run ends its client at the byte limit.
