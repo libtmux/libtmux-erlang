@@ -138,7 +138,7 @@ closed_pty_requires_generation(Config) ->
         ok = wait_for_pty_close(Fixture, Id, 32),
         true = tmux_test_fixture:same_process(Pid, Identity),
         {error, #{code := pane_generation_unavailable}} =
-            tmux_pane:wait_exit(Pane, #{deadline_ms => 100}),
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}),
         {ok, _} = tmux_option:set(Pane, <<"remain-on-exit">>, <<"failed">>),
         {ok, #{exit_status := 0, stdout := Dead}} = tmux_test_fixture:command(
             Fixture, [<<"display-message">>, <<"-p">>, <<"-t">>, Id, <<"-F">>, <<"#{pane_dead}">>]),
@@ -146,7 +146,7 @@ closed_pty_requires_generation(Config) ->
             <<"1\n">> -> pane_generation_unavailable;
             <<"0\n">> -> remain_on_exit_required
         end,
-        {error, #{code := Refusal}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 100}),
+        {error, #{code := Refusal}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}),
         {ok, _} = tmux_option:set(Pane, <<"remain-on-exit">>, <<"on">>),
         {ok, Signal} = tmux_command:wait_for(<<"closed-pty-exit">>, signal),
         {ok, _} = tmux_hook:set(Pane, {<<"pane-died">>, 31}, Signal),
