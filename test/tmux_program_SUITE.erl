@@ -370,20 +370,28 @@ replaced_capture(Config) ->
     end.
 
 %% From tmux 3.7 the pane stays alive while the run holds its terminal. The
-%% result carries the exit and what tmux read after it.
-unread_output(Config) ->
-    Executable = proplists:get_value(executable, Config),
+%% result carries the exit and what tmux read after it. tmux reads 4,095 of the
+%% 6,001 bytes first. If the kernel has not moved the rest by then, tmux closes
+%% the terminal and the rest is lost. That is rare, so one of five runs must
+%% have it all. Each one has the exit.
+unread_output(Config) -> unread_output(proplists:get_value(executable, Config), 5).
+
+unread_output(Executable, Runs) when Runs > 0 ->
     {Argv, Fifos} = tmux_test_fixture:unread_writer(),
     {ok, {program, Controller, _, _} = Program} =
         tmux_program:start(Executable, Argv, #{}),
-    try
+    Last = try
         {ok, #{state := released}} = tmux_program:await_started(Program, infinity),
         #{target := #{daemon := Daemon}} = sys:get_state(Controller),
         ok = tmux_test_fixture:unread_exit({binary_to_integer(Daemon), Fifos}),
-        {ok, #{exit := {status, 7}, screen := Screen, cleanup := complete}} =
-            tmux_program:await(Program, infinity),
-        {_, _} = binary:match(Screen, <<"001\n">>)
+        {ok, #{exit := {status, 7}, screen := Screen, screen_settled := true,
+               cleanup := complete}} = tmux_program:await(Program, infinity),
+        binary:match(Screen, <<"001\n">>)
     after retire_program(Program)
+    end,
+    case Last of
+        nomatch -> unread_output(Executable, Runs - 1);
+        {_, _} -> ok
     end.
 
 %% The pane is respawned between the exit and the capture. The replacement ends
