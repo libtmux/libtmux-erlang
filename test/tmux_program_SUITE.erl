@@ -458,20 +458,30 @@ settled_screen(Client, Runs) when Runs > 0 ->
 flood() ->
     [<<"/bin/sh">>, <<"-c">>, <<"/usr/bin/timeout -s KILL 30 yes bg & sleep 0.3; exit 7">>].
 
-%% A program can pipe its own pane. Cleanup would stop the reader before it has
-%% begun, so the run waits until tmux has written the output to the pipe. The
-%% reader can still miss the end, which then waits in the pipe.
+%% A program can pipe its own pane. Cleanup stops the reader, so the run waits
+%% until tmux has written the output to the pipe. The reader can still miss the
+%% end, which then waits in the pipe.
 piped_output(Config) ->
     Executable = proplists:get_value(executable, Config),
     {ok, Directory} = tmux_test_sandbox:fixture_directory(),
-    Log = filename:join(Directory, "log"),
-    Code = iolist_to_binary(["\"$0\" pipe-pane -t \"$TMUX_PANE\" \"sleep 3; exec cat > '", Log,
-                             "'\"; seq 1 200000; exit 7"]),
-    {ok, #{exit := {status, 7}, cleanup := complete}} =
-        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code, Executable],
-                         #{deadline_ms => 30000}),
-    {ok, Bytes} = file:read_file(Log),
-    true = length(binary:matches(Bytes, <<"\n">>)) > 100000.
+    [Release, Log] = [filename:join(Directory, Name) || Name <- ["release", "log"]],
+    {ok, #{exit_status := 0}} = tmux_transport:run(
+        <<"/usr/bin/mkfifo">>, [list_to_binary(Release)], #{timeout_ms => 5000}),
+    Code = iolist_to_binary(["\"$0\" pipe-pane -t \"$TMUX_PANE\" \"read -r line < '", Release,
+                             "'; exec cat > '", Log, "'\"; seq 1 200000; exit 7"]),
+    {ok, {program, Controller, _, _} = Program} = tmux_program:start(Executable,
+        [<<"/bin/sh">>, <<"-c">>, Code, Executable], #{deadline_ms => 30000}),
+    try
+        {ok, #{state := released}} = tmux_program:await_started(Program, infinity),
+        #{target := #{server := Server, pane := Pane}} = sys:get_state(Controller),
+        await_pane_state(Server, tmux_model:get(id, Pane), <<"0|7\n">>),
+        {error, #{code := await_timeout}} = tmux_program:await(Program, 3000),
+        ok = file:write_file(Release, <<"\n">>),
+        {ok, #{exit := {status, 7}, cleanup := complete}} = tmux_program:await(Program, infinity),
+        {ok, Bytes} = file:read_file(Log),
+        true = length(binary:matches(Bytes, <<"\n">>)) > 100000
+    after retire_program(Program)
+    end.
 
 %% A removed pane ends the run well before its deadline.
 removed_pane(Config) ->
