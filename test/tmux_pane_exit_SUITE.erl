@@ -6,7 +6,7 @@
          fast_eof_before_watch/1, retention_required/1, deadline/1,
          vanished_pane/1, invalid_options/1, hook_removed/1, keeps_other_hooks/1,
          caller_death_removes_hook/1, respawned_before_wait/1,
-         row_without_process/1, failing_option_hook/1,
+         row_without_process/1, failing_option_hook/1, unread_pipe/1,
          respawn_does_not_replace_exit/1,
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
@@ -24,7 +24,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           waits_after_pty_closes, closed_pty_requires_generation,
           fast_eof_before_watch, retention_required, deadline, vanished_pane,
           invalid_options, hook_removed, keeps_other_hooks, caller_death_removes_hook,
-          respawned_before_wait, row_without_process, failing_option_hook,
+          respawned_before_wait, row_without_process, failing_option_hook, unread_pipe,
           respawn_does_not_replace_exit, closed_pty_live_deadline,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
@@ -1198,6 +1198,45 @@ row_without_process(Config) ->
         ok = tmux_test_fixture:track_process(Fixture, tmux_model:get(pid, Current)),
         {error, #{code := stale_pane}} = tmux_pane:wait_exit(Ended, #{deadline_ms => 5000})
     end).
+
+%% tmux keeps an ended pane alive while it has output for the user's pipe. The
+%% wait goes on until then, so removing the pane cuts nothing. A reader that
+%% does not read gives the exit at the deadline.
+unread_pipe(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        #{directory := Directory} = tmux_test_fixture:info(Fixture),
+        [Release, Log] = [filename:join(Directory, Name) || Name <- ["release", "log"]],
+        {ok, #{exit_status := 0}} = tmux_transport:run(
+            <<"/usr/bin/mkfifo">>, [list_to_binary(Release)], #{timeout_ms => 5000}),
+        Pane = job(Window, Fixture,
+            [<<"/bin/sh">>, <<"-c">>, <<"read -r line; seq 1 200000; exit 7">>]),
+        {ok, _} = tmux_pane:pipe(Pane, #{shell => iolist_to_binary(
+            ["read -r line < '", Release, "'; exec cat > '", Log, "'"])}, #{}),
+        End = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]), ok end,
+        {ok, #{exit := {status, 7}, pane := First}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 6000}, End),
+        {ok, #{exit := {status, 7}, pane := Second}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 1000}),
+        [false, false] = [tmux_model:get(dead, Waiting) || Waiting <- [First, Second]],
+        _ = spawn_link(fun() ->
+            timer:sleep(1000), ok = file:write_file(Release, <<"\n">>)
+        end),
+        {ok, #{exit := {status, 7}, pane := Ended}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 20000}),
+        true = tmux_model:get(dead, Ended),
+        {ok, _} = tmux_pane:kill(Pane),
+        200000 = log_rows(Log, 200000, erlang:monotonic_time(millisecond) + 5000)
+    end).
+
+log_rows(Log, Expected, Until) ->
+    Rows = case file:read_file(Log) of
+        {ok, Bytes} -> length(binary:matches(Bytes, <<"\n">>));
+        {error, enoent} -> 0
+    end,
+    case Rows < Expected andalso erlang:monotonic_time(millisecond) < Until of
+        true -> timer:sleep(50), log_rows(Log, Expected, Until);
+        false -> Rows
+    end.
 
 %% The row names the process that the caller waits for. tmux 3.8 prints no
 %% process ID for a replacement that has ended.
