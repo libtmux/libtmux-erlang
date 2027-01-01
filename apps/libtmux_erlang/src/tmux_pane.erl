@@ -649,7 +649,9 @@ await_pipe(Server, Target, Until, PipeUntil) ->
     timer:sleep(max(0, min(?PROCESS_CHECK_MS, PipeUntil - erlang:monotonic_time(millisecond)))),
     Writes = case exit_state(Server, Target, Until) of
         {ok, {exited, _}, Ended} -> pipe_writes(Ended);
-        {error, #{code := busy}} -> true;
+        %% A full or slow endpoint says nothing about the pane.
+        {error, #{code := Code}} ->
+            lists:member(Code, [busy, admission_expired, deadline, invalid_pane_state]);
         _ -> false
     end,
     case Writes andalso erlang:monotonic_time(millisecond) < PipeUntil of
