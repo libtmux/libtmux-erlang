@@ -132,9 +132,9 @@ fail the run or add text to its screen.
 
 The program inherits the environment of the Erlang node. `env` adds to it or
 replaces variables, except for those that tmux supplies: `PATH`, `SHELL`,
-`PWD`, `TERM`, `TERM_PROGRAM`, `COLORTERM`, `TMUX` and `TMUX_PANE`. The
-program gets the node's `PATH`. To set another one, start the program with
-`/usr/bin/env`, for example
+`PWD`, `TERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `COLORTERM`, `TMUX` and
+`TMUX_PANE`. The program gets the node's `PATH`. To set another one, start the
+program with `/usr/bin/env`, for example
 `[<<"/usr/bin/env">>, <<"PATH=/opt/tools/bin:/usr/bin">>, <<"tool">>]`.
 
 | Option | Default |
