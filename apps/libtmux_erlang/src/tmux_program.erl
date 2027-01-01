@@ -21,6 +21,9 @@ example, capture limits and cleanup recovery.
 -include_lib("kernel/include/file.hrl").
 -export([start/3, run/3, await_started/2, await/2, send_text/2, stop/1, release/1]).
 -export([submit_input/2]).
+-ifdef(TEST).
+-export([settled_capture/2]).
+-endif.
 -export_type([t/0, options/0, result/0, capture/0, history/0]).
 %% Time to read a screen again that keeps changing after its program has gone.
 -define(SETTLE_MS, 1000).
@@ -405,6 +408,7 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
 %% While tmux still reads the ended program's output, the pane is alive and
 %% pane_output_generation rises. A descendant can keep writing, so the reads
 %% after the first one have a time of their own. The last read then stands.
+-spec settled_capture(fun((map()) -> term()), map()) -> {ok, map()} | {error, map()}.
 settled_capture(Capture, #{deadline := Deadline} = Config) ->
     case Capture(Config) of
         {{alive, Generation}, Result} ->
