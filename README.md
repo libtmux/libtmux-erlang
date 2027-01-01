@@ -51,7 +51,7 @@ Drive tmux from Erlang. Create [sessions][tmux-session],
 It needs:
 
 - [Erlang/OTP 29 and Rebar3](docs/installation.md#set-up-erlang-and-rebar3).
-- tmux 3.3a through 3.8 on Linux (including WSL).
+- tmux 3.3a through 3.8b on Linux (including WSL).
 - `make` and a C11 compiler, to build the bundled helper.
 
 Add the core from [Hex](https://hex.pm/packages/libtmux_erlang) to your
@@ -419,7 +419,7 @@ socket.
 - **Status:** early. Any release may change the API.
 - **Platform:** Linux, including WSL. macOS and native Windows are not
   advertised.
-- **tmux:** 3.3a through 3.8. Built-in options and hooks require a catalogued
+- **tmux:** 3.3a through 3.8b. Built-in options and hooks require a catalogued
   release.
 - **Erlang/OTP:** 29 only. The application refuses to start on another release.
   Rows are native records, which OTP 29 marks experimental.

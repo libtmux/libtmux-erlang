@@ -140,7 +140,7 @@ run(Socket, Executable) ->
 - The [generated catalogue](options-reference.md) lists canonical names, scopes,
   parser types, arrays and hooks from pinned release commits.
 - `tmux_option:describe/2` and `catalogue/1` read it without I/O.
-- Built-ins have exact catalogues for every release from 3.3a through 3.8,
+- Built-ins have exact catalogues for every release from 3.3a through 3.8b,
   including patch releases. A tracking build or unknown version returns
   `unsupported_option_catalogue`. An unavailable built-in returns
   `unsupported_tmux_option`. User options need no catalogue.

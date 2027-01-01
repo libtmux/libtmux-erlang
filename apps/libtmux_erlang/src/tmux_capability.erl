@@ -4,7 +4,7 @@ Look up native command declarations and feature requirements.
 
 `commands/1` and `command/2` look up declarations by canonical name in the
 source profiles in `profiles/0`. The profiles cover the supported tmux
-3.3a–3.8 releases. Use `tmux_command:raw/2` to send an explicit trusted command.
+3.3a–3.8b releases. Use `tmux_command:raw/2` to send an explicit trusted command.
 
 `describe/1` reports the minimum release and older-daemon behavior for each
 feature. Read the daemon version captured by the endpoint with

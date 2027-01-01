@@ -43,7 +43,7 @@ floor_and_numeric_order_test() ->
         end,
         [<<"3.3a">>, <<"3.4">>, <<"3.5">>, <<"3.5a">>, <<"3.6">>,
          <<"3.6a">>, <<"3.6b">>, <<"3.7">>, <<"3.7a">>, <<"3.7b">>,
-         <<"3.7c">>, <<"3.8">>]
+         <<"3.7c">>, <<"3.8">>, <<"3.8a">>, <<"3.8b">>]
     ),
     ?assertMatch({error, {unsupported_tmux_version, _}},
                  tmux_version:require(<<"tmux 3.2a">>)).

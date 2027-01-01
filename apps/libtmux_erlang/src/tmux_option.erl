@@ -26,7 +26,7 @@ application code. Numeric and flag values are canonical binary text on reads,
 not Erlang numbers.
 
 Built-in metadata covers every released version in the supported tmux
-3.3a–3.8 range, including exact patch letters. Tracking and unknown versions
+3.3a–3.8b range, including exact patch letters. Tracking and unknown versions
 fail closed. User options beginning @ do not need a built-in
 catalogue. The raw `tmux_command:raw/2` remains available for deliberate
 newer-server integration. All mutations are one-shot I/O with observed
@@ -81,7 +81,7 @@ describe(Version, Name) ->
 
 -doc """
 Return all canonical built-in option and hook metadata for one exact parsed
-version, without I/O. Catalogues cover every release from 3.3a through 3.8;
+version, without I/O. Catalogues cover every release from 3.3a through 3.8b;
 historical 3.3 metadata remains available for source discovery. The generated
 reference records each release's source commit and file digests.
 """.

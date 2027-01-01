@@ -57,7 +57,7 @@ native_catalogue_test() ->
     ?assert(lists:member(<<"bind-key">>, Commands)),
     ?assertMatch({error, #{code := unknown_command}},
         tmux_capability:command(Floor, <<"lsk">>)),
-    {ok, Uncatalogued} = tmux_version:parse(<<"tmux 3.8a">>),
+    {ok, Uncatalogued} = tmux_version:parse(<<"tmux 3.99">>),
     ?assertMatch({error, #{code := unsupported_command_catalogue}},
         tmux_capability:commands(Uncatalogued)),
     ?assertEqual(ok, tmux_capability:require(Uncatalogued, layout_json)),
@@ -77,7 +77,7 @@ native_catalogue_test() ->
             tmux_capability:command(Version, <<"send-keys">>))
     end, [<<"3.3a">>, <<"3.4">>, <<"3.5">>, <<"3.5a">>, <<"3.6">>,
           <<"3.6a">>, <<"3.6b">>, <<"3.7">>, <<"3.7a">>, <<"3.7b">>,
-          <<"3.7c">>, <<"3.8">>]).
+          <<"3.7c">>, <<"3.8">>, <<"3.8a">>, <<"3.8b">>]).
 
 feature_gates_test() ->
     {ok, Floor} = tmux_version:parse(<<"tmux 3.3">>),

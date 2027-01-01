@@ -3,7 +3,7 @@
 Get the released core on [Hex](https://hex.pm/packages/libtmux_erlang) and
 its API documentation on [HexDocs](https://libtmux-erlang.hexdocs.pm/readme.html).
 
-- **tmux:** Supports 3.3a through 3.8 on Linux x86_64 and arm64. The table
+- **tmux:** Supports 3.3a through 3.8b on Linux x86_64 and arm64. The table
   below lists the routine CI tests.
 - **Erlang/OTP:** 29 only. The application refuses to start on another release,
   and older-OTP branches are not maintained.
@@ -17,10 +17,10 @@ its API documentation on [HexDocs](https://libtmux-erlang.hexdocs.pm/readme.html
 | Ubuntu 24.04 x86_64 | 3.3a, 3.8 |
 | Ubuntu 24.04 arm64 | 3.3a, 3.8 |
 
-- CI uses only the latest stable Erlang/OTP and tests the oldest and newest
-  tmux. 3.3a is the oldest release in this port's native qualification. The
-  endpoint refuses earlier clients and daemons. Releases between the tested
-  endpoints stay supported.
+- CI uses only the latest stable Erlang/OTP and tests tmux 3.3a and 3.8. 3.3a
+  is the oldest release in this port's native qualification. The endpoint
+  refuses earlier clients and daemons. The other releases in the range stay
+  supported.
 - Earlier intermediate-version results keep their recorded scope.
 - Read the [workflow](../.github/workflows/ci.yml) jobs at the commit you will
   use. A minimum-version check does not prove support on every newer release.
