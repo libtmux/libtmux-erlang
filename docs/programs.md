@@ -100,9 +100,9 @@ the terminal closes. This library holds the terminal open until cleanup, so
 that no other pane can take its name. The run returns the exit that
 [tmux has recorded](https://github.com/tmux/tmux/blob/3.8/server.c#L498-L503)
 for the program, and reads the screen until two reads in a row find no new
-output. A child that the program leaves behind can keep writing. The run then
-returns the last screen it read within a second, with `screen_settled` set to
-`false`. That screen lacks what came later.
+output. A child that the program leaves behind can write without a pause. The
+run then returns the last screen it read within a second, with
+`screen_settled` set to `false`. That screen lacks what came later.
 
 `target_gone` means the program's pane was removed. The run reports it
 without waiting for its deadline. `program_generation_changed` means that

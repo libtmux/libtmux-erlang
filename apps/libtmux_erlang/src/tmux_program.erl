@@ -51,9 +51,10 @@ lower bound for the rows a screen lacks. tmux counts none with
 -doc """
 The verified application exit, rendered terminal bytes and cleanup receipt.
 `screen_settled` is `false` when output was still arriving at the last read,
-for example from a child that keeps writing. `screen` then lacks what came
-later. `true` means that no more was to come, but tmux can have lost the end of
-the output of a program that exits right after writing.
+for example from a child that writes without a pause. `screen` then lacks what
+came later. `true` does not prove that `screen` is complete: a child can write
+again after the last read, and tmux can have lost the end of the output of a
+program that exits right after writing.
 """.
 -type capture() :: #{exit := tmux_pane:exit(), screen := binary(),
     screen_settled := boolean(), encoding := terminal_bytes,
