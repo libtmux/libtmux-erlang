@@ -6,7 +6,7 @@
          running_stop/1, launch_environment/1, independent_waits/1, descendant_retirement/1,
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
          default_capture/1, unread_output/1, replaced_unread_output/1,
-         writing_descendant/1, removed_pane/1, closed_terminal/1, cut_start/1,
+         writing_descendant/1, piped_output/1, removed_pane/1, closed_terminal/1, cut_start/1,
          emptied_pane/1, unlisted_release/1, short_reply/1, lost_terminal_hold/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
@@ -23,7 +23,7 @@ groups() ->
                      descendant_retirement, capture_limits, replaced_capture,
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup, unread_output, replaced_unread_output,
-                     writing_descendant, removed_pane, closed_terminal, cut_start,
+                     writing_descendant, piped_output, removed_pane, closed_terminal, cut_start,
                      emptied_pane, unlisted_release, short_reply, lost_terminal_hold]}].
 
 init_per_suite(Config) ->
@@ -457,6 +457,21 @@ settled_screen(Client, Runs) when Runs > 0 ->
 
 flood() ->
     [<<"/bin/sh">>, <<"-c">>, <<"/usr/bin/timeout -s KILL 30 yes bg & sleep 0.3; exit 7">>].
+
+%% A program can pipe its own pane. Cleanup would stop the reader before it has
+%% begun, so the run waits until tmux has written the output to the pipe. The
+%% reader can still miss the end, which then waits in the pipe.
+piped_output(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    {ok, Directory} = tmux_test_sandbox:fixture_directory(),
+    Log = filename:join(Directory, "log"),
+    Code = iolist_to_binary(["\"$0\" pipe-pane -t \"$TMUX_PANE\" \"sleep 3; exec cat > '", Log,
+                             "'\"; seq 1 200000; exit 7"]),
+    {ok, #{exit := {status, 7}, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code, Executable],
+                         #{deadline_ms => 30000}),
+    {ok, Bytes} = file:read_file(Log),
+    true = length(binary:matches(Bytes, <<"\n">>)) > 100000.
 
 %% A removed pane ends the run well before its deadline.
 removed_pane(Config) ->

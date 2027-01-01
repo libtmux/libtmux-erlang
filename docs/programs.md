@@ -104,6 +104,12 @@ output. A child that the program leaves behind can write without a pause while
 the terminal stays open. The run then returns the last screen it read within a
 second, with `screen_settled` set to `false`. That screen lacks what came later.
 
+A program can set a pipe on its own pane with `tmux pipe-pane`. The run then
+waits until
+[tmux has written the output to the pipe](https://github.com/tmux/tmux/blob/3.8/window.c#L494-L516),
+or until two seconds before its deadline. Cleanup also stops the pipe's command,
+so a slow one loses what it has not read by then.
+
 `target_gone` means the program's pane was removed. The run reports it
 without waiting for its deadline. `program_generation_changed` means that
 another client respawned or emptied the pane. A pane that is emptied just after
