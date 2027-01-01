@@ -111,6 +111,8 @@ server until its current screen contains the requested bytes. Use
 -export([literal_keys/1, wait_exit/3]).
 %% Milliseconds between two checks of a waited process.
 -define(PROCESS_CHECK_MS, 100).
+%% Time after the deadline that the reads of one wait share.
+-define(LATE_READ_MS, 2500).
 %% Limit for tmux to register a wait on an endpoint that other callers use.
 -define(REGISTER_MS, 5000).
 
@@ -291,10 +293,10 @@ Keep the endpoint open through cleanup. The supervised owner retires the
 wait client when the call ends or its caller dies. A native unset failure
 can leave a legacy hook installed.
 
-`deadline_ms` bounds the native wait, starting after the initial
-observation. Setup readiness and cleanup waits each have a 900 ms limit.
-State probes and final capture each use their own 2,500 ms command budget.
-Client retirement can add its cleanup allowance.
+`deadline_ms` bounds the whole call, from its first read of the pane. tmux
+gets at most 5 seconds of that time to register the wait. A call ends after
+its deadline only when tmux is slow to answer: its reads of the pane can take
+up to 2,500 ms more in total, and cleanup up to 900 ms.
 
 - `deadline` means the wait reached its bound or tmux did not register it in
   time. A still-running pane can be waited on again.
@@ -332,7 +334,7 @@ wait_exit(Pane, Options, Start) ->
         case State of
             {exited, Ended} when Start =:= none -> exit_result(Server, Target, Until, Generation, Ended);
             {exited, _} -> {error, #{code => target_already_exited, outcome => not_started}};
-            awaiting_exit -> await_exit(Server, Target, Deadline, Start, Generation)
+            awaiting_exit -> await_exit(Server, Target, Until, Start, Generation)
         end
     end.
 
@@ -347,9 +349,10 @@ exit_deadline(Options) when is_map(Options) ->
     end;
 exit_deadline(_) -> {error, #{code => invalid_options, path => []}}.
 
-%% A read gets the time the wait has left. A wait at its deadline still reads
-%% once to say what it saw.
-exit_read_ms(Until) -> max(2500, Until - erlang:monotonic_time(millisecond)).
+%% A wait at its deadline still reads the pane to say what it saw. All its reads
+%% share this time after the deadline.
+exit_read_ms(Until) ->
+    max(1, Until + ?LATE_READ_MS - erlang:monotonic_time(millisecond)).
 
 exit_state(Server, Target, Until) ->
     Format = <<"#{pane_id}\t#{pane_dead}\t#{remain-on-exit}\t",
@@ -393,7 +396,7 @@ parse_exit(<<>>, Signal) ->
     end;
 parse_exit(_, _) -> {error, #{code => invalid_pane_state}}.
 
-await_exit(Server, Target, Deadline, Start, Generation) ->
+await_exit(Server, Target, Until, Start, Generation) ->
     Tty = case Generation of
         #{dead := <<"0">>, pid := Pid, tty := Path} when Pid =/= <<>>, Pid =/= <<"0">> -> Path;
         _ -> none
@@ -403,7 +406,7 @@ await_exit(Server, Target, Deadline, Start, Generation) ->
         _ ->
             maybe
                 {ok, Bound} ?= bind_exit_process(Generation),
-                await_live_exit(Server, Target, Deadline, Start, Bound, Tty)
+                await_live_exit(Server, Target, Until, Start, Bound, Tty)
             end
     end.
 
@@ -414,8 +417,7 @@ bind_exit_process(#{pid := Pid} = Generation) ->
     catch error:badarg -> {error, #{code => pane_generation_unavailable}}
     end.
 
-await_live_exit(Server, Target, Deadline, Start, Generation, Tty) ->
-    Until = erlang:monotonic_time(millisecond) + Deadline,
+await_live_exit(Server, Target, Until, Start, Generation, Tty) ->
     maybe
         {ok, Owner, Operation} ?=
             tmux_pane_exit_owner:start(Server, Target, Until, register_by(Until, Start), Tty),

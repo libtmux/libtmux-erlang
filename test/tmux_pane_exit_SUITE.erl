@@ -9,7 +9,7 @@
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
          replaced_running_pane/1, unread_output/1, replaced_unread_output/1,
-         slow_exit_read/1, concurrent_waits/1,
+         slow_exit_read/1, one_deadline/1, concurrent_waits/1,
          stuck_registration/1, cancelled_wait/1,
          replacement_daemon/1, native_wait_registered_without_hooks/1,
          registry_selects_wait_mechanism/1,
@@ -25,7 +25,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
           unread_output, replaced_unread_output, slow_exit_read,
-          concurrent_waits, stuck_registration,
+          one_deadline, concurrent_waits, stuck_registration,
           cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
           registry_selects_wait_mechanism,
           client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
@@ -179,7 +179,7 @@ closed_pty_live_deadline(Config) ->
             ok
         end,
         try
-            Result = tmux_pane:wait_exit(Pane, #{deadline_ms => 300}, Start),
+            Result = tmux_pane:wait_exit(Pane, #{deadline_ms => 3000}, Start),
             native_unpublished(Fixture, Pane),
             assert_exit_resources(erase(exit_resources)),
             Before = tmux_hook:get(Pane, <<"pane-died">>, #{}),
@@ -209,7 +209,7 @@ unpublished_exit_deadline(Config) ->
             ok
         end,
         try
-            Result = tmux_pane:wait_exit(Pane, #{deadline_ms => 300}, Start),
+            Result = tmux_pane:wait_exit(Pane, #{deadline_ms => 3000}, Start),
             native_unpublished(Fixture, Pane),
             assert_exit_resources(erase(exit_resources)),
             Before = tmux_hook:get(Pane, <<"pane-died">>, #{}),
@@ -258,7 +258,7 @@ published_child_exit(Fixture, Pane, Release) ->
     try
         {ok, #{exit_status := 0}} = Release(),
         {ok, #{exit_status := 0}} = tmux_transport:await(Published, 900),
-        {ok, #{exit := {status, 7}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 900})
+        {ok, #{exit := {status, 7}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 5000})
     after
         _ = tmux_transport:close(Published),
         {ok, _} = tmux_hook:unset(Pane, {<<"pane-died">>, 31})
@@ -407,7 +407,7 @@ deadline(Config) ->
         BeforeHook = existing_exit_hook(Pane),
         BeforeWaiters = event_waiters(Server, Fixture),
         Start = fun() -> put(exit_resources, capture_exit_resources(Fixture, Children)), ok end,
-        {error, #{code := deadline}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 300}, Start),
+        {error, #{code := deadline}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 3000}, Start),
         assert_exit_resources(erase(exit_resources)),
         BeforeHook = tmux_hook:get(Pane, <<"pane-died">>, #{}),
         BeforeWaiters = event_waiters(Server, Fixture),
@@ -447,6 +447,27 @@ slow_exit_read(Config) ->
             end,
             {ok, #{exit := {status, 0}}} =
                 tmux_pane:wait_exit(Pane, #{deadline_ms => 60000}, Start)
+        end)
+    end).
+
+%% The first read uses most of the deadline. The wait gets only the rest.
+one_deadline(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        Original = job(Window, Fixture, eof_reader()),
+        Slow = <<"#!/bin/sh\n"
+                 "dir=$(dirname \"$0\")\n"
+                 "case \"$*\" in *'#{remain-on-exit}'*)\n"
+                 "  [ -e \"$dir/seen\" ] || { : > \"$dir/seen\"; sleep 8; };;\n"
+                 "esac\n"
+                 "exec \"$dir/tmux\" \"$@\"\n">>,
+        with_client_script(Fixture, Original, Slow, fun(Pane) ->
+            Started = erlang:monotonic_time(millisecond),
+            {error, #{code := deadline}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 10000}),
+            Elapsed = erlang:monotonic_time(millisecond) - Started,
+            case Elapsed < 18000 of
+                true -> ok;
+                false -> ct:fail({deadline_counted_twice, Elapsed})
+            end
         end)
     end).
 
@@ -566,14 +587,14 @@ expire_during_recheck(Pane, Entered, Release) ->
     Parent = self(),
     {Waiter, Monitor} = spawn_monitor(fun() ->
         Start = fun() -> Parent ! {self(), action_started}, ok end,
-        Parent ! {self(), tmux_pane:wait_exit(Pane, #{deadline_ms => 400}, Start)}
+        Parent ! {self(), tmux_pane:wait_exit(Pane, #{deadline_ms => 3000}, Start)}
     end),
     try
         {ok, #{exit_status := 0, stdout := <<"ready\n">>}} = tmux_transport:run(
-            <<"/bin/cat">>, [Entered], #{timeout_ms => 900, max_stdout => 16}),
+            <<"/bin/cat">>, [Entered], #{timeout_ms => 5000, max_stdout => 16}),
         #{operation := Operation} = sys:get_state(exit_wait_owner()),
         {error, #{code := deadline, cleanup := complete}} =
-            tmux_operation:await(Operation, 900),
+            tmux_operation:await(Operation, 5000),
         {ok, #{exit_status := 0}} = release_child(Release),
         receive
             {Waiter, action_started} -> ct:fail(expired_wait_started_action);
@@ -649,7 +670,7 @@ replaced_running_pane(Config) ->
             ok
         end,
         {error, #{code := stale_pane}} =
-            tmux_pane:wait_exit(Pane, #{deadline_ms => 100}, Start),
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 3000}, Start),
         assert_exit_resources(erase(exit_resources))
     end).
 
@@ -665,11 +686,11 @@ cancelled_wait(Config) ->
             ok
         end,
         {error, #{code := cancelled}} =
-            tmux_pane:wait_exit(Pane, #{deadline_ms => 900}, Start),
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}, Start),
         assert_exit_resources(erase(exit_resources)),
         Before = tmux_hook:get(Pane, <<"pane-died">>, #{}),
         {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]),
-        {ok, #{exit := {status, 0}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 900})
+        {ok, #{exit := {status, 0}}} = tmux_pane:wait_exit(Pane, #{deadline_ms => 5000})
     end).
 
 replacement_daemon(Config) ->
