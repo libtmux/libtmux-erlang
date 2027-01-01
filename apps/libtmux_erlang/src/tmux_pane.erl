@@ -278,8 +278,9 @@ Respawn returns `stale_pane` and replacement of the daemon returns
 `stale_server`.
 
 The wait is for the process in your row. When the pane was respawned before
-the call, the first read finds another process ID and the call returns
-`stale_pane`. Capture a fresh row with `get/2` to wait for the replacement.
+the call, the first read finds another process ID, or one where your row has
+none, and the call returns `stale_pane`. Capture a fresh row with `get/2` to
+wait for the replacement.
 An exit already published at the first read is a current observation. The fast
 path has no live-generation pin. From tmux 3.8 an ended pane has no process
 ID, so the exit of a replacement that ended before the call is returned
@@ -370,12 +371,15 @@ wait_exit(Pane, Options, Start) ->
     end.
 
 %% The caller waits for the process in its row. tmux 3.8 prints no process ID
-%% for an ended pane.
+%% for an ended pane or a closed terminal, so such a row names none. A pane that
+%% has one again runs another program. tmux prints 0 for an empty pane.
 same_process(Expected, #{pid := Read}) when is_integer(Expected), Read =/= <<>> ->
     case integer_to_binary(Expected) of
         Read -> ok;
         _ -> {error, #{code => stale_pane}}
     end;
+same_process(none, #{pid := Read}) when Read =/= <<>>, Read =/= <<"0">> ->
+    {error, #{code => stale_pane}};
 same_process(_, _) -> ok.
 
 exit_deadline(Options) when is_map(Options) ->

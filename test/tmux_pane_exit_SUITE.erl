@@ -5,7 +5,7 @@
          waits_after_pty_closes/1, closed_pty_requires_generation/1,
          fast_eof_before_watch/1, retention_required/1, deadline/1,
          vanished_pane/1, invalid_options/1, hook_removed/1, keeps_other_hooks/1,
-         caller_death_removes_hook/1, respawned_before_wait/1,
+         caller_death_removes_hook/1, respawned_before_wait/1, row_without_process/1,
          respawn_does_not_replace_exit/1,
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
@@ -23,7 +23,8 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           waits_after_pty_closes, closed_pty_requires_generation,
           fast_eof_before_watch, retention_required, deadline, vanished_pane,
           invalid_options, hook_removed, keeps_other_hooks, caller_death_removes_hook,
-          respawned_before_wait, respawn_does_not_replace_exit, closed_pty_live_deadline,
+          respawned_before_wait, row_without_process,
+          respawn_does_not_replace_exit, closed_pty_live_deadline,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
           unread_output, writing_descendant, replaced_unread_output, slow_exit_read,
@@ -1149,6 +1150,21 @@ hook_entries(Pane) ->
         {ok, Entries} ->
             maps:filter(fun(_, Text) -> Text =/= <<"if-shell -F 0 libtmux-exit">> end, Entries)
     end.
+
+%% From tmux 3.8 the row of an ended pane has no process ID. A pane that has one
+%% again runs another program.
+row_without_process(Config) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
+        Pane = job(Window, Fixture, eof_reader()),
+        End = fun() -> {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]), ok end,
+        {ok, #{exit := {status, 0}, pane := Ended}} =
+            tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}, End),
+        {ok, #{exit := {status, 0}}} = tmux_pane:wait_exit(Ended, #{}),
+        {ok, _} = tmux_pane:respawn(Ended, #{launch => #{argv => eof_reader()}}),
+        {ok, Current} = tmux_pane:get(Server, tmux_model:get(id, Pane)),
+        ok = tmux_test_fixture:track_process(Fixture, tmux_model:get(pid, Current)),
+        {error, #{code := stale_pane}} = tmux_pane:wait_exit(Ended, #{deadline_ms => 5000})
+    end).
 
 %% The row names the process that the caller waits for. tmux 3.8 prints no
 %% process ID for a replacement that has ended.
