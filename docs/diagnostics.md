@@ -21,8 +21,9 @@ in `capability` and gives its `found`, `required` and `hint` fields. See
   pane without waiting for its deadline.
 - `pane_generation_unavailable` means the wait could not confirm the
   original process and terminal. Register the wait while the pane is live.
-- `deadline` means the wait reached its bound. If the original pane is
-  still running, the caller can wait again.
+- `deadline` means the wait reached its bound, or tmux did not register it
+  within 5 seconds. If the original pane is still running, the caller can wait
+  again.
 - In the source checkout, `exit_status_unavailable` means the bound
   process has exited and tmux still has neither a status nor a signal
   at the deadline.

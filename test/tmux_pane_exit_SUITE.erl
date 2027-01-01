@@ -9,7 +9,8 @@
          closed_pty_live_deadline/1, unpublished_exit_deadline/1,
          deadline_before_action/1, vanished_during_wait/1,
          replaced_running_pane/1, unread_output/1, replaced_unread_output/1,
-         slow_exit_read/1, cancelled_wait/1,
+         slow_exit_read/1, concurrent_waits/1,
+         stuck_registration/1, cancelled_wait/1,
          replacement_daemon/1, native_wait_registered_without_hooks/1,
          registry_selects_wait_mechanism/1,
          client_daemon_mismatch/1, client_readiness_keeps_endpoint_responsive/1,
@@ -24,6 +25,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
           unread_output, replaced_unread_output, slow_exit_read,
+          concurrent_waits, stuck_registration,
           cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
           registry_selects_wait_mechanism,
           client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
@@ -63,7 +65,7 @@ waits_for_a_running_pane(Config) ->
             Self ! {done, tmux_pane:wait_exit(Pane, #{deadline_ms => 5000}, Start)}
         end),
         receive {watching, Waiter} -> ok
-        after 900 -> ct:fail(waiter_did_not_register_hook) end,
+        after 5000 -> ct:fail(waiter_did_not_register_hook) end,
         {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}]),
         Result = receive {done, Outcome} -> Outcome
             after 6000 -> report_unexpected_exit(Fixture, Pane, waiter_timeout) end,
@@ -447,6 +449,85 @@ slow_exit_read(Config) ->
                 tmux_pane:wait_exit(Pane, #{deadline_ms => 60000}, Start)
         end)
     end).
+
+%% Waits that share an endpoint leave room for each other and for other commands.
+concurrent_waits(Config) ->
+    with_window(Config, true, fun(Server, Window, Fixture) ->
+        Waiters = [begin
+            Pane = job(Window, Fixture, eof_reader()),
+            {ok, _} = tmux_window:select_layout(Window, tiled),
+            {Pane, spawn_monitor(fun() ->
+                exit({waited, tmux_pane:wait_exit(Pane, #{deadline_ms => 60000})})
+            end)}
+        end || _ <- lists:seq(1, 4)],
+        try
+            await_exit_waits(Server, 4, 200),
+            lists:foreach(fun({Pane, _}) ->
+                {ok, _} = tmux_pane:send_keys(Pane, [{control, <<"d">>}])
+            end, Waiters),
+            lists:foreach(fun({_, {Waiter, Monitor}}) ->
+                receive {'DOWN', Monitor, process, Waiter, Result} ->
+                    {waited, {ok, #{exit := {status, 0}}}} = Result
+                after 30000 -> ct:fail(concurrent_wait_did_not_finish)
+                end
+            end, Waiters)
+        after [exit(Waiter, kill) || {_, {Waiter, _}} <- Waiters]
+        end
+    end).
+
+%% Each wait has registered once its owner answers, and the endpoint still reads.
+await_exit_waits(_, _, 0) -> ct:fail(waits_did_not_register);
+await_exit_waits(Server, Count, Tries) ->
+    {ok, _} = tmux_server:snapshot(Server),
+    Owners = [Child || {_, Child, _, [tmux_pane_exit_owner]} <-
+        supervisor:which_children(tmux_sup), is_pid(Child)],
+    Ready = [Owner || Owner <- Owners, tmux_pane_exit_owner:check(Owner) =:= ok],
+    case length(Ready) of
+        Count -> ok;
+        _ -> timer:sleep(50), await_exit_waits(Server, Count, Tries - 1)
+    end.
+
+%% tmux never confirms the wait. The call returns long before its deadline, and
+%% the end of the caller stops the registration at once.
+stuck_registration(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        Original = job(Window, Fixture, eof_reader()),
+        #{directory := Directory} = tmux_test_fixture:info(Fixture),
+        Entered = list_to_binary(filename:join(Directory, "gate-entered")),
+        {ok, #{exit_status := 0}} = tmux_transport:run(
+            <<"/usr/bin/mkfifo">>, [Entered], #{timeout_ms => 900}),
+        Stuck = <<"#!/bin/sh\n"
+                  "dir=$(dirname \"$0\")\n"
+                  "case \"$*\" in *'wait-for -E -l'*|*set-hook*'wait-for -S'*)\n"
+                  "  printf 'ready\\n' > \"$dir/gate-entered\"\n"
+                  "  exec sleep 600;;\n"
+                  "esac\n"
+                  "exec \"$dir/tmux\" \"$@\"\n">>,
+        with_client_script(Fixture, Original, Stuck, fun(Pane) ->
+            {Returned, ReturnedRef} = stuck_waiter(Pane, Entered),
+            receive {'DOWN', ReturnedRef, process, Returned, Result} ->
+                {waited, {error, #{code := deadline}}} = Result
+            after 20000 -> ct:fail(stuck_registration_kept_its_deadline)
+            end,
+            {ok, _} = tmux_pane:capture(Pane, #{}),
+            {Killed, KilledRef} = stuck_waiter(Pane, Entered),
+            Owner = exit_wait_owner(),
+            OwnerRef = monitor(process, Owner),
+            exit(Killed, kill),
+            wait_down(Killed, KilledRef),
+            receive {'DOWN', OwnerRef, process, Owner, _} -> ok
+            after 3000 -> ct:fail(registration_outlived_its_caller)
+            end
+        end)
+    end).
+
+stuck_waiter(Pane, Entered) ->
+    Waiter = spawn_monitor(fun() ->
+        exit({waited, tmux_pane:wait_exit(Pane, #{deadline_ms => 60000})})
+    end),
+    {ok, #{exit_status := 0, stdout := <<"ready\n">>}} = tmux_transport:run(
+        <<"/bin/cat">>, [Entered], #{timeout_ms => 10000, max_stdout => 16}),
+    Waiter.
 
 %% Run Function with the pane read through a client script. The script finds the
 %% real client next to itself as `tmux`.
@@ -938,7 +1019,7 @@ paused_waiter(Pane) ->
         Parent ! {self(), Result}
     end),
     receive {watching, Waiter} -> {Waiter, Monitor}
-    after 900 -> ct:fail(waiter_did_not_register_hook)
+    after 5000 -> ct:fail(waiter_did_not_register_hook)
     end.
 
 supervised_pids() ->

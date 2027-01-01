@@ -1,19 +1,29 @@
 -module(tmux_pane_exit_owner).
 -moduledoc false.
 -behaviour(gen_server).
--export([start/4, check/1, release/1, start_link/5, init/1,
+-export([start/5, check/1, release/1, start_link/6, init/1,
          handle_continue/2, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, format_status/1]).
+%% A wait prints nothing. A default reservation would let three waits fill the
+%% output capacity of their endpoint and block its other commands.
+-define(WAIT_LIMITS, #{max_stdout => 4096, max_stderr => 4096}).
+-define(LIST_LIMITS, #{max_stdout => 8192, max_stderr => 4096}).
+%% Interval between checks of the caller while tmux registers the wait.
+-define(CALLER_CHECK_MS, 100).
 
--spec start(tmux_server:t(), binary(), pos_integer(), binary()) ->
+-doc """
+Register a wait for the pane's exit and pin its terminal. `Until` ends the wait
+and `ReadyBy` its registration, both in native monotonic milliseconds.
+""".
+-spec start(tmux_server:t(), binary(), integer(), integer(), binary()) ->
     {ok, pid(), tmux_operation:t()} | {error, map()}.
-start(Server, Target, Deadline, Tty) ->
+start(Server, Target, Until, ReadyBy, Tty) ->
     Token = make_ref(),
     Child = #{id => Token, start => {?MODULE, start_link,
-        [self(), Server, Target, Deadline, Tty]}, restart => temporary, shutdown => 1000},
+        [self(), Server, Target, Until, ReadyBy, Tty]}, restart => temporary, shutdown => 1000},
     try supervisor:start_child(tmux_sup, Child) of
         {ok, Pid} ->
-            try gen_server:call(Pid, ready, Deadline) of
+            try gen_server:call(Pid, ready, time_left(ReadyBy)) of
                 {ok, Operation} -> {ok, Pid, Operation};
                 {error, _} = Error -> release(Pid), Error
             catch
@@ -37,32 +47,32 @@ release(Pid) ->
     catch exit:_ -> ok
     end.
 
--spec start_link(pid(), tmux_server:t(), binary(), pos_integer(), binary()) ->
+-spec start_link(pid(), tmux_server:t(), binary(), integer(), integer(), binary()) ->
     gen_server:start_ret().
-start_link(Owner, Server, Target, Deadline, Tty) ->
-    gen_server:start_link(?MODULE, {Owner, Server, Target, Deadline, Tty}, []).
+start_link(Owner, Server, Target, Until, ReadyBy, Tty) ->
+    gen_server:start_link(?MODULE, {Owner, Server, Target, Until, ReadyBy, Tty}, []).
 
--spec init({pid(), tmux_server:t(), binary(), pos_integer(), binary()}) ->
+-spec init({pid(), tmux_server:t(), binary(), integer(), integer(), binary()}) ->
     {ok, map(), {continue, prepare}}.
-init({Owner, Server, Target, Deadline, Tty}) ->
+init({Owner, Server, Target, Until, ReadyBy, Tty}) ->
     process_flag(trap_exit, true),
     Suffix = binary:encode_hex(crypto:strong_rand_bytes(8), lowercase),
     Hook = <<"pane-died[", (integer_to_binary(1000000000 + rand:uniform(1000000000)))/binary, "]">>,
     {ok, #{owner_monitor => monitor(process, Owner), server => Server, target => Target,
-        deadline => Deadline, tty => Tty, hook => Hook, channel => <<"libtmux-exit-", Suffix/binary>>,
+        until => Until, tty => Tty, hook => Hook, channel => <<"libtmux-exit-", Suffix/binary>>,
         holder => none, pin => none, operation => none, native => false,
-        ready_deadline => erlang:monotonic_time(millisecond) + Deadline,
-        ready => none}, {continue, prepare}}.
+        ready_by => ReadyBy, ready => none}, {continue, prepare}}.
 
--spec handle_continue(prepare, map()) -> {noreply, map()}.
+-spec handle_continue(prepare, map()) -> {noreply, map()} | {stop, normal, map()}.
 handle_continue(prepare, State) ->
-    {Result, Next} = prepare(State),
-    {noreply, Next#{ready => Result}}.
+    case prepare(State) of
+        {caller_down, Next} -> {stop, normal, Next};
+        {Result, Next} -> {noreply, Next#{ready => Result}}
+    end.
 
-prepare(#{server := Server, deadline := Deadline} = State) ->
+prepare(State) ->
     case wait_command(State) of
-        {ok, Wait, Native} ->
-            start_wait(Wait, State#{native => Native}, Server, Deadline);
+        {ok, Wait, Native} -> start_wait(Wait, State#{native => Native});
         {error, _} = Error -> {Error, State}
     end.
 
@@ -80,8 +90,8 @@ wait_command(#{server := Server, target := Target, channel := Channel}) ->
         {ok, Wait, Native}
     end.
 
-start_wait(Wait, State, Server, Deadline) ->
-    case tmux_operation:start(Server, Wait, #{deadline_ms => Deadline}) of
+start_wait(Wait, #{server := Server, until := Until} = State) ->
+    case tmux_operation:start_before(Server, Wait, ?WAIT_LIMITS, Until) of
         {ok, Operation} ->
             Next = State#{operation => Operation},
             case pin_terminal(Next) of
@@ -116,12 +126,10 @@ pin_terminal(#{tty := Tty} = State) ->
         {error, Detail} -> {error, Detail, State}
     end.
 
-signal_on_exit(#{native := true, operation := Operation, ready_deadline := Until} = State) ->
-    Remaining = max(0, Until - erlang:monotonic_time(millisecond)),
+signal_on_exit(#{native := true, operation := Operation, ready_by := ReadyBy} = State) ->
     maybe
-        {ok, _} ?= tmux_operation:await_started(Operation, Remaining),
-        TimeLeft = max(0, Until - erlang:monotonic_time(millisecond)),
-        case tmux_operation:client_pid(Operation, min(900, TimeLeft)) of
+        {ok, _} ?= await_step(fun(Time) -> tmux_operation:await_started(Operation, Time) end, State),
+        case tmux_operation:client_pid(Operation, min(900, time_left(ReadyBy))) of
             {ok, Pid} ->
                 Client = <<"client-", (integer_to_binary(Pid))/binary>>,
                 native_registered(Client, State);
@@ -145,24 +153,36 @@ signal_on_exit(#{server := Server, target := Target, channel := Channel,
     end.
 
 %% The native listing proves this exact client registered, rather than merely exec'd.
-native_registered(Client, #{server := Server, operation := Operation,
-                            ready_deadline := Until} = State) ->
-    case Until - erlang:monotonic_time(millisecond) of
-        Remaining when Remaining > 0 ->
-            maybe
-                {ok, #{stdout := Output}} ?= tmux_target:run(Server, <<"wait-for">>,
-                    [<<"-E">>, <<"-l">>, <<"pane-died">>],
-                    #{deadline_ms => Remaining, max_stdout => 8192}),
-                case lists:member(Client, binary:split(Output, <<"\n">>, [global])) of
-                    true -> {ok, Operation};
-                    false ->
-                        case completed_wait(Operation) of
-                            {error, #{code := await_timeout}} -> native_registered(Client, State);
-                            Result -> Result
-                        end
+native_registered(Client, #{server := Server, operation := Operation, ready_by := ReadyBy} = State) ->
+    maybe
+        {ok, List} ?= tmux_command:raw(<<"wait-for">>, [<<"-E">>, <<"-l">>, <<"pane-died">>]),
+        {ok, Listing} ?= tmux_operation:start_before(Server, List, ?LIST_LIMITS, ReadyBy),
+        {ok, #{stdout := Output}} ?= await_step(
+            fun(Time) -> tmux_operation:await(Listing, Time) end, State),
+        case lists:member(Client, binary:split(Output, <<"\n">>, [global])) of
+            true -> {ok, Operation};
+            false ->
+                case completed_wait(Operation) of
+                    {error, #{code := await_timeout}} -> native_registered(Client, State);
+                    Result -> Result
+                end
+        end
+    end.
+
+%% The owner handles no message while it registers the wait, so look for the end
+%% of its caller between short waits.
+await_step(Await, #{ready_by := ReadyBy, owner_monitor := Monitor} = State) ->
+    case Await(min(?CALLER_CHECK_MS, time_left(ReadyBy))) of
+        {error, #{code := await_timeout}} ->
+            receive
+                {'DOWN', Monitor, process, _, _} -> caller_down
+            after 0 ->
+                case time_left(ReadyBy) of
+                    0 -> {error, #{code => deadline}};
+                    _ -> await_step(Await, State)
                 end
             end;
-        _ -> {error, #{code => deadline}}
+        Result -> Result
     end.
 
 completed_wait(Operation) ->
@@ -223,3 +243,5 @@ format_status(Status) ->
         (reason, _) -> redacted;
         (_, Value) -> Value
     end, maps:remove(log, Status)).
+
+time_left(Until) -> max(0, Until - erlang:monotonic_time(millisecond)).

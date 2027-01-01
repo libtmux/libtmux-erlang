@@ -111,6 +111,8 @@ server until its current screen contains the requested bytes. Use
 -export([literal_keys/1, wait_exit/3]).
 %% Milliseconds between two checks of a waited process.
 -define(PROCESS_CHECK_MS, 100).
+%% Limit for tmux to register a wait on an endpoint that other callers use.
+-define(REGISTER_MS, 5000).
 
 -export_type([split_options/0, capture_options/0, resize_options/0, respawn_options/0,
               coordinate/0, key/0, break_options/0, join_options/0, swap_options/0,
@@ -294,8 +296,8 @@ observation. Setup readiness and cleanup waits each have a 900 ms limit.
 State probes and final capture each use their own 2,500 ms command budget.
 Client retirement can add its cleanup allowance.
 
-- `deadline` means the wait reached its bound. A still-running pane can
-  be waited on again.
+- `deadline` means the wait reached its bound or tmux did not register it in
+  time. A still-running pane can be waited on again.
 - `exit_status_unavailable` means the original process exited and tmux
   has yet to publish a native status or signal.
 - `pane_generation_unavailable` means the wait could not bind its
@@ -415,7 +417,8 @@ bind_exit_process(#{pid := Pid} = Generation) ->
 await_live_exit(Server, Target, Deadline, Start, Generation, Tty) ->
     Until = erlang:monotonic_time(millisecond) + Deadline,
     maybe
-        {ok, Owner, Operation} ?= tmux_pane_exit_owner:start(Server, Target, Deadline, Tty),
+        {ok, Owner, Operation} ?=
+            tmux_pane_exit_owner:start(Server, Target, Until, register_by(Until, Start), Tty),
         try
             maybe
                 {ok, _, Bound} ?= exit_state(Server, Target, Until),
@@ -433,6 +436,11 @@ await_live_exit(Server, Target, Deadline, Start, Generation, Tty) ->
             {error, #{code => pane_generation_unavailable}};
         {error, _} = Error -> Error
     end.
+
+%% A start function belongs to a run on its own private server, which shares its
+%% endpoint with no other caller.
+register_by(Until, none) -> min(Until, erlang:monotonic_time(millisecond) + ?REGISTER_MS);
+register_by(Until, _) -> Until.
 
 %% From tmux 3.7 a pane whose process left unread output stays alive until its
 %% terminal closes, and the pin keeps the terminal open. A removed pane has no
