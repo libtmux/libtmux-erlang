@@ -282,7 +282,8 @@ the call, the first read finds another process ID and the call returns
 `stale_pane`. Capture a fresh row with `get/2` to wait for the replacement.
 An exit already published at the first read is a current observation. The fast
 path has no live-generation pin. From tmux 3.8 an ended pane has no process
-ID, so the exit of a replacement that ended before the call is returned.
+ID, so the exit of a replacement that ended before the call is returned
+([issue 83](https://github.com/libtmux/libtmux-erlang/issues/83)).
 
 On tmux 3.8, the wait uses a filtered native `pane-died` event. On older
 supported daemons, it registers a private indexed hook and channel.

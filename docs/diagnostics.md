@@ -19,7 +19,8 @@ in `capability` and gives its `found`, `required` and `hint` fields. See
   disappeared or changed. Open a fresh endpoint or capture a fresh pane
   before acting on the replacement. A wait reports a removed or respawned
   pane without waiting for its deadline, also when that happened before the
-  call. From tmux 3.8 it cannot tell a replacement that ended before the call.
+  call. From tmux 3.8 it cannot tell a replacement that ended before the call
+  ([issue 83](https://github.com/libtmux/libtmux-erlang/issues/83)).
 - `pane_generation_unavailable` means the wait could not confirm the
   original process and terminal. If the process ended while the wait
   registered, a second call returns its exit.

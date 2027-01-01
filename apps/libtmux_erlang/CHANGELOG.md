@@ -47,7 +47,8 @@
   before the call. It waited for the replacement and returned that exit. To
   wait for the replacement, capture a fresh pane with `tmux_pane:get/2`. tmux
   from 3.8 does not show that a replacement which ended before the call is
-  another program.
+  another program
+  ([issue 83](https://github.com/libtmux/libtmux-erlang/issues/83)).
 - From tmux 3.8, give the server up to 5 seconds of the deadline to register a
   `tmux_pane:wait_exit/2`, in place of 900 ms. Before tmux 3.8 the command that
   sets the private hook keeps its 900 ms.
