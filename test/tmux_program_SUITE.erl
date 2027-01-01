@@ -685,6 +685,11 @@ unlisted_release(Config) ->
 %% and terminal, for text from any client. The second run ends its client at the byte limit.
 emptied_pane(Config) ->
     Executable = proplists:get_value(executable, Config),
+    %% From 3.8a tmux does not mark an emptied pane as dead.
+    Emptied = case tmux_version:at_least(proplists:get_value(version, Config), <<"3.8a">>) of
+        true -> <<"0|\n">>;
+        false -> <<"1|\n">>
+    end,
     lists:foreach(fun(Options) ->
         {ok, {program, Controller, _, _} = Program} = tmux_program:start(Executable,
             [<<"/bin/sh">>, <<"-c">>, <<"printf 'original\\n'; IFS= read -r line">>], Options),
@@ -699,7 +704,7 @@ emptied_pane(Config) ->
             {ok, Input} = tmux_command:raw(<<"display-message">>, [<<"-I">>, <<"-t">>, Id]),
             Other = binary:copy(<<"other\n">>, 100),
             {ok, _} = tmux_server:command(Server, Input, #{stdin => Other}),
-            await_pane_state(Server, Id, <<"1|\n">>),
+            await_pane_state(Server, Id, Emptied),
             true = erlang:resume_process(Worker),
             {Options, {error, #{code := program_generation_changed, cleanup := complete}}} =
                 {Options, tmux_program:await(Program, infinity)}
