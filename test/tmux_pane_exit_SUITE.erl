@@ -10,7 +10,7 @@
          deadline_before_action/1, vanished_during_wait/1,
          replaced_running_pane/1, unread_output/1, replaced_unread_output/1,
          slow_exit_read/1, one_deadline/1, concurrent_waits/1,
-         stuck_registration/1, cancelled_wait/1,
+         stuck_registration/1, late_release/1, cancelled_wait/1,
          replacement_daemon/1, native_wait_registered_without_hooks/1,
          registry_selects_wait_mechanism/1,
          client_daemon_mismatch/1, client_readiness_keeps_endpoint_responsive/1,
@@ -25,7 +25,7 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           unpublished_exit_deadline, deadline_before_action,
           vanished_during_wait, replaced_running_pane,
           unread_output, replaced_unread_output, slow_exit_read,
-          one_deadline, concurrent_waits, stuck_registration,
+          one_deadline, concurrent_waits, stuck_registration, late_release,
           cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
           registry_selects_wait_mechanism,
           client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
@@ -549,6 +549,43 @@ stuck_waiter(Pane, Entered) ->
     {ok, #{exit_status := 0, stdout := <<"ready\n">>}} = tmux_transport:run(
         <<"/bin/cat">>, [Entered], #{timeout_ms => 10000, max_stdout => 16}),
     Waiter.
+
+%% The caller of release/1 hears of the stop after its limit, while the owner is
+%% still ending.
+late_release(Config) ->
+    with_window(Config, true, fun(_Server, Window, Fixture) ->
+        {Waiter, WaiterRef} = paused_waiter(job(Window, Fixture, eof_reader())),
+        Owner = exit_wait_owner(),
+        #{operation := {operation, Endpoint, _, _}} = sys:get_state(Owner),
+        OwnerRef = monitor(process, Owner),
+        true = erlang:suspend_process(Owner),
+        {Caller, CallerRef} = spawn_monitor(fun() ->
+            exit({released, tmux_pane_exit_owner:release(Owner)})
+        end),
+        wait_message(Owner),
+        true = erlang:suspend_process(Caller),
+        ok = sys:suspend(Endpoint),
+        try
+            timer:sleep(1000),
+            true = erlang:resume_process(Owner),
+            wait_message(Caller),
+            true = erlang:resume_process(Caller),
+            receive {'DOWN', CallerRef, process, Caller, Result} -> {released, ok} = Result
+            after 5000 -> ct:fail(release_did_not_return)
+            end,
+            true = is_process_alive(Owner)
+        after ok = sys:resume(Endpoint)
+        end,
+        wait_down(Owner, OwnerRef),
+        exit(Waiter, kill),
+        wait_down(Waiter, WaiterRef)
+    end).
+
+wait_message(Pid) ->
+    case process_info(Pid, message_queue_len) of
+        {message_queue_len, 0} -> timer:sleep(1), wait_message(Pid);
+        {message_queue_len, _} -> ok
+    end.
 
 %% Run Function with the pane read through a client script. The script finds the
 %% real client next to itself as `tmux`.

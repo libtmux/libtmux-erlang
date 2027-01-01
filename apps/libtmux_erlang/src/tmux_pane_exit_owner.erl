@@ -44,7 +44,10 @@ check(Pid) ->
 -spec release(pid()) -> ok.
 release(Pid) ->
     try gen_server:stop(Pid, normal, 900)
-    catch exit:_ -> ok
+    catch
+        exit:_ -> ok;
+        %% OTP raises this when the process ends just after the limit.
+        error:timeout_value -> ok
     end.
 
 -spec start_link(pid(), tmux_server:t(), binary(), integer(), integer(), binary()) ->
