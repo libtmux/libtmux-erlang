@@ -42,8 +42,15 @@
 - Give each setup step of `tmux_program:run/3` and `start/3` the time
   `deadline_ms` has left. The tmux version check, the server start, the
   terminal hold and the registration of the exit wait had 900 ms each, so a
-  slow host failed runs that fit their deadline. `tmux_pane:wait_exit/2`
-  registers its wait within its own deadline as well.
+  slow host failed runs that fit their deadline.
+- Give tmux up to 5 seconds of the deadline to register a
+  `tmux_pane:wait_exit/2`, in place of 900 ms.
+- Count `deadline_ms` of `tmux_pane:wait_exit/2` from its first read of the
+  pane. It started after that read. The reads of a call share 2,500 ms after
+  the deadline, in place of 2,500 ms each.
+- Run more than three `tmux_pane:wait_exit/2` calls on one endpoint at a time.
+  Three used its output capacity, so a fourth wait and other commands got
+  `deadline`.
 - Raise the default `max_bytes` of `tmux_program` from 65,536 to 131,072, which
   holds a full default terminal of one-byte characters. A screen between the
   two sizes is now returned where it was `output_limit`. Pass
@@ -60,6 +67,17 @@
 - Give each read of the pane the time the deadline of `tmux_program:run/3` or
   `tmux_pane:wait_exit/2` has left. Each had 2,500 ms, so a slow host could
   fail a run in its setup or lose an exit that tmux had recorded.
+- Run programs on a tmux release that the option catalogue does not list.
+  `tmux_program:run/3` returned `unsupported_option_catalogue` there, as on
+  tmux 3.8a and 3.8b.
+- Look up the options, hooks and commands of tmux 3.8a and 3.8b.
+- Read the pane of a program once more when tmux cuts a reply short. tmux from
+  3.7 does so when a format takes over 100 ms, and the run failed with
+  `program_generation_changed` or another error.
+- Close an endpoint that holds its 64 operations. `tmux_server:close/1` returned
+  `server_expired`, and the endpoint process crashed.
+- Return `deadline` for an operation whose tmux client reaches the deadline
+  before the endpoint does. The code could be `timeout`.
 - Finish the cleanup of a private server whose start ends early. tmux can leave
   its start lock or an unused socket behind; cleanup stayed incomplete, no retry
   could finish it, and a `tmux_program` run kept its slot. Both files are now
