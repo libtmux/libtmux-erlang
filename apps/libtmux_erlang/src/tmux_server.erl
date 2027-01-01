@@ -1081,8 +1081,14 @@ transport_result(Id, _, retired, {_, #{cleanup := complete}}, State) ->
     Op = operation(Id, State),
     {Tag, Detail} = maps:get(result, Op),
     finish(Id, {Tag, Detail#{cleanup => complete}}, State);
-transport_result(Id, Stage, result, {Tag, #{cleanup := complete} = Detail}, State) ->
+transport_result(Id, Stage, result, {Tag, #{cleanup := complete} = Reply}, State) ->
     Op = operation(Id, State),
+    %% The client has the operation's deadline as its own limit and can reach it
+    %% before the operation's timer.
+    Detail = case Reply of
+        #{code := timeout} -> Reply#{code := deadline};
+        _ -> Reply
+    end,
     ok = tmux_transport:close_async(maps:get(handle, Op)),
     Next = put_operation(Id, Op#{handle => none}, State),
     case {Stage, maps:get(cancel, Op), Tag} of

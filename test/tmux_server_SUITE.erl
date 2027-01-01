@@ -1,7 +1,8 @@
 -module(tmux_server_SUITE).
 -compile(nowarn_missing_spec).
 -export([all/0, init_per_suite/1, end_per_suite/1,
-         borrowed_commands/1, cancellation/1, operation_owner/1, stale_endpoint/1,
+         borrowed_commands/1, cancellation/1, client_deadline/1,
+         operation_owner/1, stale_endpoint/1,
          replacement_endpoint/1, retirement_requests/1,
          ownership_transfer/1, transfer_timeout/1, endpoint_owner/1, admission_limits/1, result_retention/1,
          admission_expiry/1, registry_restart/1, command_origins/1,
@@ -9,7 +10,8 @@
          typed_kill_dispatch_replacement/1]).
 
 %% Outer: real tmux commands, operation ownership and borrowed-server survival.
-all() -> [borrowed_commands, cancellation, operation_owner, stale_endpoint,
+all() -> [borrowed_commands, cancellation, client_deadline,
+          operation_owner, stale_endpoint,
           replacement_endpoint, retirement_requests,
           ownership_transfer, transfer_timeout, endpoint_owner, admission_limits, result_retention,
           admission_expiry, registry_restart, command_origins, capability_bootstrap,
@@ -257,6 +259,18 @@ cancellation(Config) ->
     end).
 
 raw(Name, Arguments) -> {ok, Command} = tmux_command:raw(Name, Arguments), Command.
+%% The client ends at the operation's deadline before the endpoint's own timer.
+client_deadline(Config) ->
+    with_server(Config, fun(Server, _Fixture) ->
+        {ok, {operation, Endpoint, _, Lease} = Operation} = tmux_operation:start(Server,
+            raw(<<"wait-for">>, [<<"client-deadline">>]), #{deadline_ms => 2000}),
+        _ = sys:replace_state(Endpoint, fun(#{operations := Operations} = State) ->
+            #{Lease := #{timer := Timer} = Op} = Operations,
+            _ = erlang:cancel_timer(Timer),
+            State#{operations := Operations#{Lease := Op#{timer := none}}}
+        end),
+        {error, #{code := deadline, cleanup := complete}} = tmux_operation:await(Operation, 20000)
+    end).
 
 operation_owner(Config) ->
     with_server(Config, fun(Server, Fixture) ->
