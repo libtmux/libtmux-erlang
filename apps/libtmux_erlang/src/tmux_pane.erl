@@ -293,8 +293,9 @@ the global table while the wait runs, so yours does not run for an exit that
 happens then. At its end the wait keeps the hooks that are set on the pane
 itself. If one was added meanwhile, an entry that does nothing can stay at
 index 0. Before tmux 3.5 an empty `pane-died` array stays on the pane and goes
-on hiding your hook. Call `tmux_hook:unset(Pane, <<"pane-died">>)` after the
-wait to remove it.
+on hiding your hook
+([issue 81](https://github.com/libtmux/libtmux-erlang/issues/81)). Call
+`tmux_hook:unset(Pane, <<"pane-died">>)` after the wait to remove it.
 
 The wait also checks ten times a second, without a tmux command, that the
 process and its terminal still exist. It reads the pane once either has gone.
@@ -306,20 +307,32 @@ the status or signal that tmux recorded for the process. The returned pane's
 
 Keep the endpoint open through cleanup. The supervised owner retires the
 wait client when the call ends or its caller dies. A native unset failure
-can leave a legacy hook installed. A failing tmux hook of yours can fail the
-call with `command_error`, such as `after-set-hook` before tmux 3.8.
+can leave a legacy hook installed.
 
-`deadline_ms` bounds the whole call, from its first read of the pane. tmux
-gets at most 5 seconds of that time to register the wait. A call ends after
+A hook of yours that runs after one of the wait's commands can fail the call.
+A failing hook gives `command_error`, such as `after-display-message`, or
+`after-set-hook` before tmux 3.8. An `after-display-message` hook that prints
+gives `invalid_pane_state`.
+
+`deadline_ms` bounds the whole call, from its first read of the pane. From
+tmux 3.8 the server gets at most 5 seconds of that time to register the wait.
+Before tmux 3.8 it gets 900 ms to set the private hook. A call ends after
 its deadline only when tmux is slow to answer: its reads of the pane can take
 up to 2,500 ms more in total, and cleanup up to 900 ms.
 
+An endpoint admits 64 operations, and a wait needs two of them while it
+registers. About 30 waits can start together on one endpoint, and fewer on an
+overloaded host. Once registered, a wait needs one operation.
+
+- `busy` means the endpoint had no room for the wait. Call again when other
+  waits have registered.
 - `deadline` means the wait reached its bound or tmux did not register it in
   time. A still-running pane can be waited on again.
 - `exit_status_unavailable` means the original process exited and tmux
   has yet to publish a native status or signal.
 - `pane_generation_unavailable` means the wait could not bind its
-  original process and terminal.
+  original process and terminal, for example because the process ended while
+  the wait registered. A second call then returns the exit.
 - `target_gone` means the pane disappeared. The wait does not run on to its
   deadline.
 
