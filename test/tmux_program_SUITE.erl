@@ -420,12 +420,31 @@ replaced_unread_output(Config) ->
         end
     end).
 
-%% A descendant that never stops writing keeps the pane alive.
+%% A descendant that writes without a pause keeps the pane alive, and its screen
+%% need not settle. The run returns the exit while the descendant still writes.
+%% It keeps the first screen when tmux is too slow for a second read.
 writing_descendant(Config) ->
     Executable = proplists:get_value(executable, Config),
-    Code = <<"trap '' HUP; yes & sleep 0.2; exit 7">>,
-    {ok, #{exit := {status, 7}, cleanup := complete}} =
-        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code], #{}).
+    {ok, Program} = tmux_program:start(Executable, flood(), #{}),
+    try
+        {ok, #{state := released}} = tmux_program:await_started(Program, infinity),
+        {ok, #{exit := {status, 7}, screen_settled := Settled, cleanup := complete}} =
+            tmux_program:await(Program, 15000),
+        true = is_boolean(Settled)
+    after retire_program(Program)
+    end,
+    Env = [{"LIBTMUX_TEST_PROGRAM_REAL", binary_to_list(Executable)},
+           {"LIBTMUX_TEST_PROGRAM_SLOW", "capture-pane"}],
+    with_env(Env, fun() ->
+        {ok, #{exit := {status, 7}, screen := Screen, screen_settled := false,
+               cleanup := complete}} =
+            tmux_program:run(compile_fixture(Config, "setup"), flood(),
+                             #{deadline_ms => 15000}),
+        {_, _} = binary:match(Screen, <<"bg\n">>)
+    end).
+
+flood() ->
+    [<<"/bin/sh">>, <<"-c">>, <<"/usr/bin/timeout -s KILL 30 yes bg & sleep 0.3; exit 7">>].
 
 %% A removed pane ends the run well before its deadline.
 removed_pane(Config) ->

@@ -22,8 +22,10 @@ example, capture limits and cleanup recovery.
 -export([start/3, run/3, await_started/2, await/2, send_text/2, stop/1, release/1]).
 -export([submit_input/2]).
 -export_type([t/0, options/0, result/0, capture/0, history/0]).
-%% Reads of a screen that keeps changing after its program has gone.
--define(SCREEN_READS, 16).
+%% Time to read a screen again that keeps changing after its program has gone.
+-define(SETTLE_MS, 1000).
+%% What a run keeps of its deadline to hand over a capture.
+-define(HANDOVER_MS, 250).
 -define(TARGET_FORMAT, <<"#{pane_id}\t#{pane_pid}\t#{pid}\t#{pane_tty}">>).
 -doc "A handle for one owned program and its retained result.".
 -opaque t() :: tmux_program_owner:t().
@@ -48,10 +50,13 @@ lower bound for the rows a screen lacks. tmux counts none with
 
 -doc """
 The verified application exit, rendered terminal bytes and cleanup receipt.
-`screen` can lack the end of the output of a program that exits right after
-writing.
+`screen_settled` is `false` when output was still arriving at the last read,
+for example from a child that keeps writing. `screen` then lacks what came
+later. `true` means that no more was to come, but tmux can have lost the end of
+the output of a program that exits right after writing.
 """.
--type capture() :: #{exit := tmux_pane:exit(), screen := binary(), encoding := terminal_bytes,
+-type capture() :: #{exit := tmux_pane:exit(), screen := binary(),
+    screen_settled := boolean(), encoding := terminal_bytes,
     history := history(), pending_bytes := non_neg_integer(), cleanup := complete}.
 
 -doc "A completed capture or a structured failure. A nonzero exit can have a complete capture.".
@@ -385,27 +390,41 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
         %% this client sends none.
         {ok, Emptied} ?= tmux_command:raw(<<"display-message">>, [<<"-I">>, <<"-t">>, Id]),
         {ok, Command} ?= tmux_command:sequence([Report, Read, Pending, Display, Emptied]),
-        Capture = fun() ->
+        Capture = fun(Within) ->
             maybe
-                {ok, Output} ?= capture_output(submit(Server, Command, Config, Limit + 4 * PendingLimit + 256)),
-                ok ?= check_emptied(Output, Server, Emptied, Config),
+                {ok, Output} ?= capture_output(submit(Server, Command, Within, Limit + 4 * PendingLimit + 256)),
+                ok ?= check_emptied(Output, Server, Emptied, Within),
                 ok ?= held_terminal(Identity, Holder),
                 capture_result(Output, {Id, Daemon, Tty}, Outcome, Limit, PendingLimit)
             end
         end,
-        settled_capture(fun() -> recheck(Capture) end, none, ?SCREEN_READS)
+        settled_capture(fun(Within) -> recheck(fun() -> Capture(Within) end) end, Config)
     end.
 
 %% While tmux still reads the ended program's output, the pane is alive and
-%% pane_output_generation rises. A descendant can keep writing, so stop after
-%% a fixed number of reads.
-settled_capture(Capture, Previous, Reads) ->
-    case Capture() of
-        {{alive, Generation}, _} when Generation =/= Previous, Reads > 1 ->
-            settled_capture(Capture, Generation, Reads - 1);
-        {error, _} = Error -> Error;
-        {_, Result} -> Result
+%% pane_output_generation rises. A descendant can keep writing, so the reads
+%% after the first one have a time of their own. The last read then stands.
+settled_capture(Capture, #{deadline := Deadline} = Config) ->
+    case Capture(Config) of
+        {{alive, Generation}, Result} ->
+            Until = min(now_ms() + ?SETTLE_MS, Deadline - ?HANDOVER_MS),
+            settle(Capture, Config#{deadline := Until}, Generation, Result);
+        {dead, Result} -> settled(true, Result);
+        {error, _} = Error -> Error
     end.
+
+settle(Capture, Config, Generation, Result) ->
+    case Capture(Config) of
+        {{alive, Generation}, Same} -> settled(true, Same);
+        {{alive, Next}, Later} -> settle(Capture, Config, Next, Later);
+        {dead, Last} -> settled(true, Last);
+        {error, #{code := Code}} when Code =:= deadline; Code =:= admission_expired ->
+            settled(false, Result);
+        {error, _} = Error -> Error
+    end.
+
+settled(Settled, {ok, Capture}) -> {ok, Capture#{screen_settled => Settled}};
+settled(_, {error, _} = Error) -> Error.
 
 held_terminal(Identity, Pid) ->
     case tmux_identity:check(Identity, Pid) of
