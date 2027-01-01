@@ -615,18 +615,11 @@ unavailable_exit(Server, Detail) ->
         _ -> Error
     end.
 
-exit_result(Server, Target, Until, #{pipe_until := PipeUntil} = Generation, Outcome) ->
+exit_result(Server, Target, Until, Generation, Outcome) ->
     case read_exit_result(Server, Target, Until, Generation, Outcome) of
-        {ok, Result, Ended} ->
-            case pipe_writes(Ended) andalso erlang:monotonic_time(millisecond) < PipeUntil of
-                true ->
-                    ok = await_pipe(Server, Target, Until, PipeUntil),
-                    case read_exit_result(Server, Target, Until, Generation, Outcome) of
-                        {ok, Last, _} -> {ok, Last};
-                        {error, _} -> {ok, Result}
-                    end;
-                false -> {ok, Result}
-            end;
+        {ok, Result, #{dead := <<"0">>, pipe := <<"1">>}} ->
+            await_pipe(Server, Target, Until, Generation, Outcome, Result);
+        {ok, Result, _} -> {ok, Result};
         {error, _} = Error -> Error
     end.
 
@@ -635,28 +628,39 @@ read_exit_result(Server, Target, Until, Generation, Outcome) ->
         {ok, Current} ?= tmux_observe:get(Server, pane, Target, #{deadline_ms => exit_read_ms(Until)}),
         {ok, {exited, Outcome}, Ended} ?= exit_state(Server, Target, Until),
         ok ?= same_exit_generation(Generation, Ended),
-        {ok, #{exit => Outcome, pane => Current}, Ended}
+        case {tmux_model:get(dead, Current), Ended} of
+            %% tmux marked the pane dead between the two reads.
+            {false, #{dead := <<"1">>}} ->
+                read_exit_result(Server, Target, Until, Generation, Outcome);
+            _ -> {ok, #{exit => Outcome, pane => Current}, Ended}
+        end
     else
         {ok, _, _} -> {error, #{code => stale_pane}};
         {error, _} = Error -> Error
     end.
 
 %% tmux keeps an ended pane alive until it has written the output to the user's
-%% pipe. Removing the pane before that cuts what the pipe receives.
-pipe_writes(#{dead := Dead, pipe := Pipe}) -> Dead =:= <<"0">> andalso Pipe =:= <<"1">>.
-
-await_pipe(Server, Target, Until, PipeUntil) ->
-    timer:sleep(max(0, min(?PROCESS_CHECK_MS, PipeUntil - erlang:monotonic_time(millisecond)))),
-    Writes = case exit_state(Server, Target, Until) of
-        {ok, {exited, _}, Ended} -> pipe_writes(Ended);
+%% pipe. Removing the pane before that cuts what the pipe receives. The exit is
+%% known, so a read that fails does not fail the wait.
+await_pipe(Server, Target, Until, #{pipe_until := PipeUntil} = Generation, Outcome, Known) ->
+    Left = PipeUntil - erlang:monotonic_time(millisecond),
+    timer:sleep(max(0, min(?PROCESS_CHECK_MS, Left))),
+    Last = case exit_state(Server, Target, Until) of
+        {ok, {exited, _}, #{dead := <<"0">>, pipe := <<"1">>}} when Left > 0 -> pending;
+        {error, _} = Error -> Error;
+        _ -> read_exit_result(Server, Target, Until, Generation, Outcome)
+    end,
+    Again = case Last of
+        pending -> true;
         %% A full or slow endpoint says nothing about the pane.
         {error, #{code := Code}} ->
             lists:member(Code, [busy, admission_expired, deadline, invalid_pane_state]);
         _ -> false
     end,
-    case Writes andalso erlang:monotonic_time(millisecond) < PipeUntil of
-        true -> await_pipe(Server, Target, Until, PipeUntil);
-        false -> ok
+    case Last of
+        {ok, Result, _} -> {ok, Result};
+        _ when Again, Left > 0 -> await_pipe(Server, Target, Until, Generation, Outcome, Known);
+        _ -> {ok, Known}
     end.
 
 pipe_until(Until, none) -> Until;
