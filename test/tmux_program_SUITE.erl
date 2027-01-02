@@ -829,11 +829,27 @@ unicode_and_vt(Config) ->
                  "bad:", 16#ef, 16#bf, 16#bd, 16#ef, 16#bf, 16#bd,
                  ":", 16#ef, 16#bf, 16#bd, "\n">>,
     {0, _} = binary:match(Screen, Expected),
-    %% Pending escape with UTF-8 bytes counts raw bytes (2 for U+00E9, not 8).
-    {ok, #{exit := {status, 0}, pending_bytes := 9, cleanup := complete}} =
-        tmux_program:run(Executable,
-            [<<"/bin/sh">>, <<"-c">>, <<"printf '\\033]0;caf\\303\\251'; sleep 0.2">>],
+    %% Pending escape with UTF-8 bytes counts raw bytes (2 for U+00E9) on both
+    %% signed-char (x86_64) and unsigned-char (arm64) tmux builds.
+    {ok, {program, Controller, _, _} = PendingProg} =
+        tmux_program:start(Executable,
+            [<<"/bin/sh">>, <<"-c">>,
+             <<"stty -echo; printf '\\033]0;caf\\303\\251'; IFS= read -r _">>],
             #{height => 2}),
+    try
+        {ok, #{state := released}} = tmux_program:await_started(PendingProg, 5000),
+        #{target := #{server := Server, pane := Pane}} = sys:get_state(Controller),
+        Id = tmux_model:get(id, Pane),
+        await_condition(fun() ->
+            {ok, #{stdout := Out}} = tmux_target:run(Server, <<"capture-pane">>,
+                [<<"-p">>, <<"-P">>, <<"-C">>, <<"-t">>, Id]),
+            tmux_program:count_pending(string:trim(Out, trailing, "\n"), 0) =:= 9
+        end, erlang:monotonic_time(millisecond) + 5000),
+        {ok, #{bytes := 1}} = tmux_program:send_text(PendingProg, <<"\n">>),
+        {ok, #{exit := {status, 0}, pending_bytes := 9, cleanup := complete}} =
+            tmux_program:await(PendingProg, 5000)
+    after retire_program(PendingProg)
+    end,
     %% Boundary cutoff is all-or-nothing: exact 6 bytes pass, 5 omits screen.
     Cafe = <<"caf", 16#c3, 16#a9, "\n">>,
     CafeCode = <<"printf 'caf\\303\\251'; ", ?SETTLE>>,
@@ -845,15 +861,17 @@ unicode_and_vt(Config) ->
         tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, CafeCode],
                          #{width => 10, height => 1, history_lines => 0, max_bytes => 5}),
     false = maps:is_key(screen, Over),
-    %% Non-ASCII UTF-8 argv reaches the program intact.
+    %% Non-ASCII UTF-8 and raw non-UTF-8 bytes in argv reach the program intact.
     Utf8Arg1 = <<"caf", 16#c3, 16#a9>>,
     Utf8Arg2 = unicode:characters_to_binary("日本語"),
-    Print = <<"printf '<%s>\\n' \"$@\"; ", ?SETTLE>>,
+    RawArg = <<16#ff, 16#fe>>,
+    Print = <<"printf '<%s>\\n' \"$1\" \"$2\"; printf '%s' \"$3\" | od -An -tx1; ", ?SETTLE>>,
     {ok, #{exit := {status, 0}, screen := ArgScreen, cleanup := complete}} =
         tmux_program:run(Executable,
-            [<<"/bin/sh">>, <<"-c">>, Print, <<"prog">>, Utf8Arg1, Utf8Arg2],
-            #{width => 20, height => 4}),
-    {0, _} = binary:match(ArgScreen, <<"<", Utf8Arg1/binary, ">\n<", Utf8Arg2/binary, ">\n">>).
+            [<<"/bin/sh">>, <<"-c">>, Print, <<"prog">>, Utf8Arg1, Utf8Arg2, RawArg],
+            #{width => 20, height => 5}),
+    {0, _} = binary:match(ArgScreen, <<"<", Utf8Arg1/binary, ">\n<", Utf8Arg2/binary, ">\n">>),
+    {_, _} = binary:match(ArgScreen, <<"ff fe">>).
 
 %% respawn-pane -E ends the program and leaves its pane empty, with the same ID
 %% and terminal, for text from any client. The second run ends its client at the byte limit.
