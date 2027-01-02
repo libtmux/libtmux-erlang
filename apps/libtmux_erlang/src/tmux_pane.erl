@@ -326,10 +326,11 @@ A failing hook gives `command_error`, such as `after-display-message`, or
 gives `invalid_pane_state`.
 
 `deadline_ms` bounds the whole call, from its first read of the pane. From
-tmux 3.8 the server gets at most 5 seconds of that time to register the wait.
-Before tmux 3.8 it gets 900 ms to set the private hook. A call ends after
-its deadline only when tmux is slow to answer: its reads of the pane can take
-up to 2,500 ms more in total, and cleanup up to 900 ms.
+tmux 3.8 the server gets at most 5 seconds of that time to register the wait
+(for `tmux_program`, the full `deadline_ms`). Before tmux 3.8 it gets up to
+900 ms to set the private hook. A call ends after its deadline only when tmux
+is slow to answer: its reads of the pane can take up to 2,500 ms more in total,
+and cleanup up to 900 ms.
 
 An endpoint admits 64 operations, and a wait needs two of them while it
 registers. About 30 waits can start together on one endpoint, and fewer on an
@@ -488,7 +489,7 @@ await_live_exit(Server, Target, Until, Start, Generation, Tty) ->
             maybe
                 {ok, _, Bound} ?= exit_state(Server, Target, Until),
                 ok ?= bind_exit_generation(Generation, Bound),
-                ok ?= tmux_pane_exit_owner:check(Owner),
+                ok ?= tmux_pane_exit_owner:check(Owner, exit_read_ms(Until)),
                 {ok, Action} ?= start_after_watch(Start, Operation),
                 Wait = await_published_exit(Operation, Server, Target, Until, Generation),
                 finish_live_exit(Action, Wait, Server, Target, Until, Generation, Owner)
@@ -572,12 +573,12 @@ observe_exit_wait(Wait, Server, Target, Until, Generation, Owner) ->
         {ok, State, Ended} ?= exit_state(Server, Target, Until),
         ok ?= same_bound_exit_generation(Generation, Ended),
         {ok, Process} ?= exit_process_state(Generation),
-        ok ?= tmux_pane_exit_owner:check(Owner),
+        ok ?= tmux_pane_exit_owner:check(Owner, exit_read_ms(Until)),
         case {Wait, State, Process} of
             {{ok, _}, {exited, Outcome}, _} ->
                 maybe
                     {ok, Result} ?= exit_result(Server, Target, Until, Generation, Outcome),
-                    ok ?= tmux_pane_exit_owner:check(Owner),
+                    ok ?= tmux_pane_exit_owner:check(Owner, exit_read_ms(Until)),
                     {ok, Result}
                 end;
             {{ok, _}, awaiting_exit, _} -> {error, #{code => exit_not_observed}};

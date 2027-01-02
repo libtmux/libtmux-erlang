@@ -1,7 +1,7 @@
 -module(tmux_pane_exit_owner).
 -moduledoc false.
 -behaviour(gen_server).
--export([start/5, check/1, release/1, start_link/6, init/1,
+-export([start/5, check/1, check/2, release/1, start_link/6, init/1,
          handle_continue/2, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, format_status/1]).
 %% A wait prints nothing. A default reservation would let three waits fill the
@@ -38,8 +38,11 @@ start(Server, Target, Until, ReadyBy, Tty) ->
     end.
 
 -spec check(pid()) -> ok | {error, map()}.
-check(Pid) ->
-    try gen_server:call(Pid, check, 900)
+check(Pid) -> check(Pid, 900).
+
+-spec check(pid(), pos_integer()) -> ok | {error, map()}.
+check(Pid, Timeout) ->
+    try gen_server:call(Pid, check, Timeout)
     catch exit:_ -> {error, #{code => pane_terminal_unavailable}}
     end.
 
@@ -107,11 +110,12 @@ start_wait(Wait, #{server := Server, until := Until} = State) ->
         {error, _} = Error -> {Error, State}
     end.
 
-pin_terminal(#{tty := Tty} = State) ->
+pin_terminal(#{tty := Tty, ready_by := ReadyBy} = State) ->
     Helper = unicode:characters_to_binary(filename:absname(filename:join(
         code:priv_dir(libtmux_erlang), "tmux_owned_io"))),
+    Startup = max(1, time_left(ReadyBy)),
     case tmux_transport:start_channel(Helper, [<<"--hold-program-tty">>, Tty],
-            #{startup_timeout_ms => 900}) of
+            #{startup_timeout_ms => Startup}) of
         {ok, Holder} ->
             Next = State#{holder => Holder},
             receive
@@ -126,7 +130,7 @@ pin_terminal(#{tty := Tty} = State) ->
                     end;
                 {tmux_transport, Holder, _} ->
                     {error, #{code => pane_terminal_unavailable}, Next}
-            after 900 -> {error, #{code => pane_terminal_unavailable}, Next}
+            after time_left(ReadyBy) -> {error, #{code => pane_terminal_unavailable}, Next}
             end;
         {error, Detail} -> {error, Detail, State}
     end.
@@ -134,16 +138,16 @@ pin_terminal(#{tty := Tty} = State) ->
 signal_on_exit(#{native := true, operation := Operation, ready_by := ReadyBy} = State) ->
     maybe
         {ok, _} ?= await_step(fun(Time) -> tmux_operation:await_started(Operation, Time) end, State),
-        case tmux_operation:client_pid(Operation, min(900, time_left(ReadyBy))) of
+        case tmux_operation:client_pid(Operation, time_left(ReadyBy)) of
             {ok, Pid} ->
                 Client = <<"client-", (integer_to_binary(Pid))/binary>>,
                 native_registered(Client, State);
-            {error, _} -> completed_wait(Operation)
+            {error, _} -> completed_wait(Operation, ReadyBy)
         end
     end;
 %% Register and check together so a published exit cannot fall between them.
 signal_on_exit(#{server := Server, target := Target, channel := Channel,
-                 hook := Hook, operation := Operation}) ->
+                 hook := Hook, operation := Operation, ready_by := ReadyBy}) ->
     Signal = <<"wait-for -S ", Channel/binary>>,
     Ready = <<"#{&&:#{==:#{pane_id},", Target/binary, "},"
               "#{&&:#{pane_dead},"
@@ -154,8 +158,9 @@ signal_on_exit(#{server := Server, target := Target, channel := Channel,
         {ok, Check} ?= tmux_command:raw(<<"if-shell">>,
             [<<"-F">>, <<"-t">>, Target, <<"--">>, Ready, Signal]),
         {ok, Mark} ?= mark_array(Server, Target),
-        {ok, _} ?= register_hook(Server, Mark, [Set, Check],
-                                 erlang:monotonic_time(millisecond) + 900),
+        %% Keep pre-3.8 hook registration bounded so a caller exit retires it promptly.
+        HookBy = min(ReadyBy, erlang:monotonic_time(millisecond) + 900),
+        {ok, _} ?= register_hook(Server, Mark, [Set, Check], HookBy),
         {ok, Operation}
     end.
 
@@ -213,7 +218,7 @@ native_registered(Client, #{server := Server, operation := Operation, ready_by :
         case lists:member(Client, binary:split(Output, <<"\n">>, [global])) of
             true -> {ok, Operation};
             false ->
-                case completed_wait(Operation) of
+                case completed_wait(Operation, ReadyBy) of
                     {error, #{code := await_timeout}} -> native_registered(Client, State);
                     Result -> Result
                 end
@@ -236,12 +241,12 @@ await_step(Await, #{ready_by := ReadyBy, owner_monitor := Monitor} = State) ->
         Result -> Result
     end.
 
-completed_wait(Operation) ->
+completed_wait(Operation, ReadyBy) ->
     case tmux_operation:status(Operation) of
         {ok, #{outcome := pending}} -> {error, #{code => await_timeout}};
         {ok, #{outcome := success, cleanup := complete}} -> {ok, Operation};
         {ok, _} ->
-            case tmux_operation:await(Operation, 900) of
+            case tmux_operation:await(Operation, time_left(ReadyBy)) of
                 {ok, _} -> {ok, Operation};
                 {error, _} = Error -> Error
             end;
