@@ -48,10 +48,10 @@ the launch gate before sending input. The example's line reader uses
 <!-- example: examples/program_demo.erl#input -->
 
 ```erlang
-{ok, #{state := released}} = tmux_program:await_started(Program, 900),
+{ok, #{state := released}} = tmux_program:await_started(Program, 5000),
 {ok, #{bytes := 6}} = tmux_program:send_text(Program, <<"build\n">>),
 {ok, #{exit := {status, 0}, screen := Screen, cleanup := complete}} =
-    tmux_program:await(Program, 900),
+    tmux_program:await(Program, 5000),
 ```
 
 The launch gate reports release to the terminal. The application controls its
@@ -65,11 +65,11 @@ deadlines. To stop a running program, request stop and collect the receipt.
 <!-- example: examples/program_demo.erl#stop -->
 
 ```erlang
-{ok, #{state := released}} = tmux_program:await_started(Program, 900),
+{ok, #{state := released}} = tmux_program:await_started(Program, 5000),
 {error, #{code := await_timeout}} = tmux_program:await(Program, 0),
 {ok, stop_requested} = tmux_program:stop(Program),
 {error, #{code := program_stopped, cleanup := complete}} =
-    tmux_program:await(Program, 900),
+    tmux_program:await(Program, 5000),
 ```
 
 Call `tmux_program:release/1` after collection. The example uses an `after`
@@ -91,76 +91,54 @@ with no re-encoding:
 - Invalid UTF-8 bytes are replaced with U+FFFD (`<<239, 191, 189>>`).
 
 `pending_bytes` counts raw bytes left in incomplete escape sequences from
-`capture-pane -p -P -C`. tmux escapes control bytes, non-ASCII bytes and
-backslashes as three octal digits (`\ooo`), and each escape counts as one byte.
+`capture-pane -p -P -C`.
+[`cmd-capture-pane.c`](https://github.com/tmux/tmux/blob/3.8/cmd-capture-pane.c#L199-L203)
+leaves bytes `>= 0x20` other than `\` literal (including `0x7f` DEL, and
+`0x80..0xff` on unsigned-`char` builds such as arm64) and escapes the rest as
+`\ooo`. Each literal byte and each octal escape counts as one byte.
 
 Limit enforcement is all-or-nothing. When `byte_size(screen) > max_bytes` or
 `pending_bytes > min(max_bytes, 4096)`, the call returns `output_limit` with
 `stream => stdout | pending`, `limit`, `exit`, `history`, `pending_bytes` and
-no `screen` key. A UTF-8 code point or escape sequence is never cut.
+no `screen` key. `screen` is intentionally omitted so a UTF-8 code point or
+escape sequence is never cut.
 
 ## Capture and cleanup
 
-The capture contains terminal cells and retained scrollback. Standard output
-and standard error share the PTY. Wrapping, erasure and overwrites affect
-what the terminal retains. `history.collected` counts history lines tmux
-discarded. `pending_bytes` counts bytes left in incomplete escape sequences.
+Stdout and stderr share the PTY. Wrapping, erasure and overwrites affect the
+retained cells and scrollback. `history` counters are a lower bound on missing
+rows: tmux counts none with `history_lines => 0` or on the alternate screen,
+and an erased history raises `history.generation` without changing
+`history.collected`.
 
-The history counters are a lower bound for the rows a screen lacks. tmux
-counts no rows with `history_lines => 0` or on the alternate screen, so 0 does
-not mean that every row is there. An erased history raises
-`history.generation` and leaves `history.collected` as it was.
-
-The screen is what tmux has read from the program's terminal. When a program
-exits right after writing, the end of its output can be missing, while the
-exit status or signal is exact. tmux
-[marks the pane exited when it collects the program](https://github.com/tmux/tmux/blob/3.8/server.c#L489-L515)
-and [closes the terminal unless it then sees bytes pending there](https://github.com/tmux/tmux/blob/3.8/window.c#L494-L516).
-Keep a program running until its last output is on the screen when a caller
-reads that output.
-
-When tmux does see pending bytes, it keeps the pane alive to read them, until
-the terminal closes. This library holds the terminal open until cleanup, so
-that no other pane can take its name. The run returns the exit that
-[tmux has recorded](https://github.com/tmux/tmux/blob/3.8/server.c#L498-L503)
-for the program, and reads the screen until two reads in a row find no new
-output. A child that the program leaves behind can write without a pause while
-the terminal stays open. The run then returns the last screen it read within a
-second, with `screen_settled` set to `false`. That screen lacks what came later.
-
-A program can set a pipe on its own pane with `tmux pipe-pane`. The run then
-waits until
-[tmux has written the output to the pipe](https://github.com/tmux/tmux/blob/3.8/window.c#L494-L516),
-or until two seconds before its deadline. Cleanup also stops the pipe's command,
-so a slow one loses what it has not read by then.
-
-`target_gone` means the program's pane was removed. The run reports it
-without waiting for its deadline. `program_generation_changed` means that
-another client respawned or emptied the pane. A pane that is emptied just after
-the program's exit can give `exit_not_observed`. The run returns no text from
-such a pane.
-
-tmux from 3.7
-[cuts a reply short](https://github.com/tmux/tmux/blob/3.8/format.c#L4748-L4764)
-when a format takes it more than 100 ms. The run reads most replies once more:
-the server's identity before each command, the new pane, the pane's state, the
-answer to an action and the screen. It fails, although the pane is unchanged,
-when
-
-- a reply that it does not read again is cut: the first one from its server
-  (`startup_binding_changed`) or one with the pane's fields (`target_gone`,
-  `invalid_value`, `invalid_scalar_observation` or `invalid_observation`). See
-  [issue 82](https://github.com/libtmux/libtmux-erlang/issues/82).
-- the second reply is cut too: `invalid_server_identity`,
-  `invalid_tmux_version`, `program_generation_changed`,
-  `program_launch_unverified`, `invalid_program_capture`, `invalid_pane_state`
-  or `pane_generation_unavailable`.
-
-The run's server starts with `-f /dev/null`, reads no tmux configuration, and
-has no user hooks. A `command-error` hook on another tmux server cannot
-redirect a refused start or print a pane ID into it. A hook that the program
-or another client sets on the private server can fail the run or add text to
-its screen.
+- **Fast exits:** tmux
+  [marks the pane exited](https://github.com/tmux/tmux/blob/3.8/server.c#L489-L515)
+  and [closes the PTY unless bytes are pending](https://github.com/tmux/tmux/blob/3.8/window.c#L494-L516).
+  Trailing output can be missing while the exit status or signal stays exact.
+  Keep a program running until its last output renders when the screen matters.
+- **Unread output and descendants:** while holding the PTY open, the run
+  returns tmux's
+  [recorded exit](https://github.com/tmux/tmux/blob/3.8/server.c#L498-L503) and
+  re-reads until two reads match. A nonstop child stops settling after about
+  1 s and returns the last screen read with `screen_settled => false`.
+- **Pane pipes:** if the program sets `tmux pipe-pane`, the run waits until
+  [tmux writes to the pipe](https://github.com/tmux/tmux/blob/3.8/window.c#L494-L516)
+  or until two seconds before `deadline_ms`. Cleanup stops the pipe command.
+- **Removed or replaced panes:** `target_gone` returns before the deadline.
+  `program_generation_changed` reports a respawned or emptied pane (no text is
+  returned); emptying just after exit can return `exit_not_observed`.
+- **Cut replies (tmux 3.7+):** tmux
+  [cuts format replies](https://github.com/tmux/tmux/blob/3.8/format.c#L4748-L4764)
+  past 100 ms. Most reads retry once; failures stay `startup_binding_changed`
+  or pane-field errors ([issue 82](https://github.com/libtmux/libtmux-erlang/issues/82))
+  on the first cut, and `invalid_server_identity`, `invalid_tmux_version`,
+  `program_generation_changed`, `program_launch_unverified`,
+  `invalid_program_capture`, `invalid_pane_state` or
+  `pane_generation_unavailable` on the second.
+- **Hook isolation:** the private server starts with `-f /dev/null` and no
+  user hooks, so another server's `command-error` hook cannot redirect a
+  refused start or print a pane ID into it. A hook set inside the private
+  server can still fail the run or add text.
 
 The program inherits the environment of the Erlang node. `env` adds to it or
 replaces variables, except for those that tmux supplies: `PATH`, `SHELL`,
@@ -187,10 +165,11 @@ The default `max_bytes` holds a full default terminal of one-byte characters:
 line ends. Characters of several bytes can need more. Raise `max_bytes`, up
 to 262,144, or lower `history_lines`.
 
-The tmux version check, the server start, the program's terminal hold, the
-registration of the exit wait and the reads of the pane each use the time
-`deadline_ms` has left, so a slow tmux uses more of the deadline and the run
-still completes.
+The version probe, server start, admission, terminal hold, exit-wait
+registration and pane reads each share the time `deadline_ms` has left. Control
+calls (`send_text/2`, `stop/1`, `release/1`) keep a 900 ms request bound, and
+automatic resource cleanup keeps a 950 ms timer beneath the supervisor's
+1,000 ms shutdown limit.
 
 Eight slots per Erlang node cover active runs, completed results and native
 cleanup awaiting confirmation. Completed results expire after 60 seconds.
@@ -229,12 +208,14 @@ See `t:tmux_program:error_code/0` and `t:tmux_program:error_detail/0`.
 | --- | --- | --- |
 | `invalid_program_launch` | `TmuxPath` or `Argv` is not an absolute binary path (`path` is `[tmux]` or `[argv]`). | Pass absolute binary paths. |
 | `invalid_program_options` | Unknown key, non-map options or out-of-range value (`path` names the field). | Fix the option at `path`. |
-| `invalid_program_directory` | `cwd` is missing, relative or not a directory. | Pass an existing directory. |
+| `invalid_program_directory` | `cwd` is missing, relative or not a directory (`path` is `[cwd]`). | Pass an existing directory. |
+| `invalid_option` | Width, height or option encoding rejected by `tmux_args`. | Fix the option at `path`. |
+| `invalid_environment` | Environment key is empty, has `=` or NUL, or exceeds 32,768 bytes (`path` is `[env]`). | Fix the `env` entry. |
 | `invalid_program` | Bad handle or invalid call arguments. | Pass the handle from `start/3`. |
 | `invalid_text` | `send_text/2` received a non-binary value. | Pass a binary. |
 | `command_limit` | Input exceeds 2,000 bytes or rendered command exceeds tmux's limit. | Shorten input or argv. |
 | `application_unavailable` | `libtmux_erlang` application or helper binary is unavailable. | Start the application and rebuild. |
-| `invalid_tmux_version` | `tmux -V` output could not be parsed. | Select a tmux executable at or above 3.8. |
+| `invalid_tmux_version` | `tmux -V` output could not be parsed. | Select a tmux executable whose `-V` output is valid (for example tmux 3.8). |
 | `unsupported_capability` | Client or daemon is below 3.8 (`program_owned`), or `/proc` lacks `children` (`proc_children`). | Upgrade tmux or check Linux `/proc`. |
 | `program_client_probe_failed` | `tmux -V` exited nonzero or failed to run. | Check `TmuxPath` and permissions. |
 | `program_busy` | All eight program slots on this node are in use or awaiting cleanup. | Call `release/1` on completed handles or retry. |

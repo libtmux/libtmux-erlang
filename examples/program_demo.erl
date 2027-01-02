@@ -28,10 +28,10 @@ interactive(TmuxPath) ->
     Argv = [<<"/bin/sh">>, <<"-c">>, Code],
     with_program(TmuxPath, Argv, fun(Program) ->
         % docs:begin input
-        {ok, #{state := released}} = tmux_program:await_started(Program, 900),
+        {ok, #{state := released}} = tmux_program:await_started(Program, 5000),
         {ok, #{bytes := 6}} = tmux_program:send_text(Program, <<"build\n">>),
         {ok, #{exit := {status, 0}, screen := Screen, cleanup := complete}} =
-            tmux_program:await(Program, 900),
+            tmux_program:await(Program, 5000),
         % docs:end input
         Line = <<"heard build">>,
         true = lists:member(Line, binary:split(Screen, <<"\n">>, [global])),
@@ -41,11 +41,11 @@ interactive(TmuxPath) ->
 stop_program(TmuxPath) ->
     with_program(TmuxPath, [<<"/bin/cat">>], fun(Program) ->
         % docs:begin stop
-        {ok, #{state := released}} = tmux_program:await_started(Program, 900),
+        {ok, #{state := released}} = tmux_program:await_started(Program, 5000),
         {error, #{code := await_timeout}} = tmux_program:await(Program, 0),
         {ok, stop_requested} = tmux_program:stop(Program),
         {error, #{code := program_stopped, cleanup := complete}} =
-            tmux_program:await(Program, 900),
+            tmux_program:await(Program, 5000),
         % docs:end stop
         complete
     end).

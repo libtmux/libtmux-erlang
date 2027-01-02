@@ -46,7 +46,7 @@ Drive tmux from Erlang: create [sessions][tmux-session],
 It needs:
 
 - [Erlang/OTP 29 and Rebar3](../../docs/installation.md#set-up-erlang-and-rebar3).
-- tmux 3.3a through 3.8b on Linux (including WSL).
+- tmux 3.3a through 3.8b on Linux (WSL is untested in CI).
 - `make` and a C11 compiler, to build the bundled helper.
 
 Add the published application to `rebar.config`:
@@ -134,7 +134,7 @@ It returns a map with the `sessions`, `windows` and `panes` counts.
 ## Support and status
 
 - **Status:** early. Any release may change the API; pin an exact version.
-- **Platform:** Linux, including WSL. Erlang/OTP 29 only.
+- **Platform:** Linux (WSL is untested in CI). Erlang/OTP 29 only.
 - **tmux:** 3.3a through 3.8b. Built-in options and hooks require a catalogued
   release.
 - **Dependencies:** OTP only. The helper is an external program, not a NIF.
