@@ -15,10 +15,12 @@ The caller that starts the program owns its lifetime.
 with `-u` (UTF-8 mode). Attributes are dropped, trailing spaces are trimmed,
 wrapped lines are split at `width` with `\n`, CRLF becomes `\n`, tabs are
 kept, and invalid UTF-8 bytes become U+FFFD. `pending_bytes` counts bytes in
-incomplete escape sequences from `capture-pane -p -P -C`, decoding octal
-`\ooo` escapes as one byte each. When `screen` or `pending_bytes` exceeds
-the limit, `output_limit` omits `screen` altogether, so no UTF-8 code point
-or escape sequence is ever cut.
+incomplete escape sequences from `capture-pane -p -P -C`, which leaves bytes
+`>= 0x20` other than `\` literal (including `0x7f` DEL, and `0x80..0xff` on
+unsigned-`char` builds such as arm64) and escapes the rest as `\ooo`. Each
+literal byte and each octal escape counts as one byte. When `screen` or
+`pending_bytes` exceeds the limit, `output_limit` omits `screen` altogether,
+so no UTF-8 code point or escape sequence is ever cut.
 
 When a program exits right after writing, the end of its output can be missing,
 while the exit status or signal is exact.
@@ -79,7 +81,8 @@ Error codes returned by `tmux_program`. Delegated checks from
 """.
 -doc #{since => <<"0.0.4">>}.
 -type error_code() :: invalid_program_launch | invalid_program_options |
-    invalid_program_directory | invalid_program | invalid_text | command_limit |
+    invalid_program_directory | invalid_option | invalid_environment |
+    unsupported_capability | invalid_program | invalid_text | command_limit |
     application_unavailable | invalid_tmux_version | program_client_probe_failed |
     program_busy | program_active | program_expired | program_not_running |
     program_input_busy | program_owner_exited | program_owner_unavailable |
@@ -230,20 +233,25 @@ validate_options(Allowed, Options, #{width := Width, height := Height, history_l
 directory(default) ->
     case file:get_cwd() of
         {ok, Path} -> directory(unicode:characters_to_binary(Path));
-        {error, Reason} -> {error, #{code => invalid_program_directory, reason => Reason}}
+        {error, Reason} ->
+            {error, #{code => invalid_program_directory, path => [cwd], reason => Reason}}
     end;
 directory(<<"/", _/binary>> = Path) ->
     case file:read_file_info(Path) of
         {ok, #file_info{type = directory}} -> {ok, Path};
-        {ok, _} -> {error, #{code => invalid_program_directory, reason => enotdir}};
-        {error, Reason} -> {error, #{code => invalid_program_directory, reason => Reason}}
+        {ok, _} ->
+            {error, #{code => invalid_program_directory, path => [cwd], reason => enotdir}};
+        {error, Reason} ->
+            {error, #{code => invalid_program_directory, path => [cwd], reason => Reason}}
     end;
-directory(_) -> {error, #{code => invalid_program_directory}}.
+directory(_) -> {error, #{code => invalid_program_directory, path => [cwd]}}.
 
 helper() ->
     case code:priv_dir(libtmux_erlang) of
         {error, _} -> {error, #{code => application_unavailable}};
-        Priv -> {ok, unicode:characters_to_binary(filename:absname(filename:join(Priv, "tmux_owned_io")))}
+        Priv ->
+            Path = filename:absname(filename:join(Priv, "tmux_owned_io")),
+            {ok, unicode:characters_to_binary(Path)}
     end.
 
 require_client(#{executable := Executable} = Config, Context) ->
@@ -563,7 +571,8 @@ capture_body(_, complete, _, _, _) ->
 output_limit(Stream, Limit, Metadata) ->
     {error, Metadata#{code => output_limit, stream => Stream, limit => Limit}}.
 
-%% tmux escapes control bytes, non-ASCII bytes and backslashes as three octal digits.
+%% cmd-capture-pane.c leaves bytes >= ' ' other than '\\' literal (including
+%% 0x7f, and 0x80..0xff on unsigned-char builds) and escapes the rest as \ooo.
 -doc false.
 -spec count_pending(binary(), non_neg_integer()) -> non_neg_integer().
 count_pending(<<$\\, A, B, C, Rest/binary>>, Count)

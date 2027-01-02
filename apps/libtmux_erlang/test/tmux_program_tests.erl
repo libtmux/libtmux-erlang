@@ -36,9 +36,12 @@ now_ms() -> erlang:monotonic_time(millisecond).
 
 count_pending_test() ->
     ?assertEqual(0, tmux_program:count_pending(<<>>, 0)),
+    %% Signed-char (x86_64) escapes 0x80..0xff as \ooo; unsigned-char (arm64) keeps them literal.
     ?assertEqual(9, tmux_program:count_pending(<<"\\033]0;caf\\303\\251">>, 0)),
+    ?assertEqual(9, tmux_program:count_pending(<<"\\033]0;caf", 16#c3, 16#a9>>, 0)),
     ?assertEqual(8, tmux_program:count_pending(<<"\\033]0;a\\015\\012\\134">>, 0)),
     ?assertEqual(4, tmux_program:count_pending(<<"\\377\x7f\\x">>, 0)),
+    ?assertEqual(4, tmux_program:count_pending(<<16#ff, 16#7f, "\\x">>, 0)),
     %% Non-octal digits and a trailing backslash count as literal bytes.
     ?assertEqual(5, tmux_program:count_pending(<<"\\400\\">>, 0)).
 
@@ -128,4 +131,8 @@ invalid_launch_and_option_paths_test() ->
     ?assertEqual({error, #{code => invalid_program_options, path => [max_bytes]}},
         tmux_program:start(Tmux, Argv, #{max_bytes => 262145})),
     ?assertEqual({error, #{code => invalid_program_options, path => [deadline_ms]}},
-        tmux_program:start(Tmux, Argv, #{deadline_ms => 600001})).
+        tmux_program:start(Tmux, Argv, #{deadline_ms => 600001})),
+    ?assertEqual({error, #{code => invalid_program_directory, path => [cwd]}},
+        tmux_program:start(Tmux, Argv, #{cwd => <<"relative">>})),
+    ?assertEqual({error, #{code => invalid_environment, path => [env]}},
+        tmux_program:start(Tmux, Argv, #{env => #{<<"BAD=KEY">> => <<"v">>}})).
