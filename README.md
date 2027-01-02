@@ -462,7 +462,7 @@ Part of the [libtmux.org](https://libtmux.org/) family alongside Python
 [api-with-server]: https://libtmux.org/erlang/reference/tmux_server-with_server-2/
 [api-await]: https://libtmux.org/erlang/reference/tmux_operation-await-2/
 [api-wait-exit]: https://libtmux.org/erlang/reference/tmux_pane-wait_exit-2/
-[api-program-run]: https://libtmux-erlang.hexdocs.pm/tmux_program.html#run/3
+[api-program-run]: https://libtmux.org/erlang/reference/tmux_program-run-3/
 [api-explain]: https://libtmux.org/erlang/reference/tmux_query-explain-1/
 [api-pushdown]: https://libtmux.org/erlang/reference/tmux_query-pushdown-2/
 [api-sequence]: https://libtmux.org/erlang/reference/tmux_command-sequence-1/

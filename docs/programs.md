@@ -209,8 +209,9 @@ See `t:tmux_program:error_code/0` and `t:tmux_program:error_detail/0`.
 | `invalid_program_launch` | `TmuxPath` or `Argv` is not an absolute binary path (`path` is `[tmux]` or `[argv]`). | Pass absolute binary paths. |
 | `invalid_program_options` | Unknown key, non-map options or out-of-range value (`path` is `[]`, `[width, height, history_lines]`, or `[field_name]`). | Fix the option at `path`. |
 | `invalid_program_directory` | `cwd` is missing, relative or not a directory (`path` is `[cwd]`). | Pass an existing directory. |
-| `invalid_option` | Width, height, `env` count (`> 256`), non-map `env`, or option encoding rejected by `tmux_args`. | Fix the option at `path`. |
+| `invalid_option` | `env` count (`> 256`), non-map `env`, or option encoding rejected by `tmux_args`. | Fix the option at `path`. |
 | `invalid_environment` | Non-binary key/value, empty key, `=` or NUL in key, NUL in value, or `byte_size(Key) + byte_size(Value) >= 32768` (`path` is `[env]`). | Fix the `env` entry. |
+| `invalid_argument` | NUL byte in `TmuxPath`, or non-binary or NUL-bearing element in `Argv`. | Pass NUL-free binary arguments. |
 | `invalid_program` | Bad handle or invalid call arguments. | Pass the handle from `start/3`. |
 | `invalid_text` | `send_text/2` received a non-binary value. | Pass a binary. |
 | `command_limit` | Input exceeds 2,000 bytes or rendered command exceeds tmux's limit. | Shorten input or argv. |

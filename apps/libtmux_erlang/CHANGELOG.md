@@ -49,9 +49,14 @@
   from 3.8 does not show that a replacement which ended before the call is
   another program
   ([issue 83](https://github.com/libtmux/libtmux-erlang/issues/83)).
-- From tmux 3.8, give the server up to 5 seconds of the deadline to register a
-  `tmux_pane:wait_exit/2`, in place of 900 ms. Before tmux 3.8 the command that
-  sets the private hook keeps its 900 ms.
+- Give `tmux_pane:wait_exit/2` registration the caller's full `deadline_ms` on
+  both tmux 3.8+ and earlier releases, replacing the earlier 900 ms and
+  5-second caps.
+- Drain stdout and stderr in O(1) memory on internal hook registration and
+  detached hook removal commands so printing hooks over 4 KiB never hit
+  `output_limit` or kill the client on tmux 3.5 to 3.7c. Caller-initiated
+  cancellation or reaching `deadline_ms` beside a hook that prints or exits
+  nonzero remains a tmux limitation fixed in 3.8.
 - Keep a `pane-died` hook of the window or the global table working after a
   `tmux_pane:wait_exit/2` on tmux 3.5 to 3.7c. The wait left an empty array on
   the pane, which hides them. It still does on tmux 3.3a and 3.4

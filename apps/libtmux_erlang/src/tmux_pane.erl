@@ -328,7 +328,9 @@ first read of the pane. On tmux 3.5 to 3.7c, caller-initiated cancellation or
 reaching `deadline_ms` while a user's `run-shell` hook prints or exits nonzero
 can end the tmux server; that is a tmux limitation fixed in 3.8. A call ends
 after its deadline only when tmux is slow to answer: its reads of the pane can
-take up to 2,500 ms more in total, and cleanup up to 900 ms.
+take up to 2,500 ms more in total. For cleanup, `release/1` waits up to 900 ms
+while `terminate/2` runs `remove_hook` and `await(Operation, 900)` sequentially
+under a 1,000 ms supervisor shutdown.
 
 An endpoint admits 64 operations, and a wait needs two of them while it
 registers. About 30 waits can start together on one endpoint, and fewer on an

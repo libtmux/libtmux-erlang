@@ -82,8 +82,9 @@ Error codes returned by `tmux_program`. Delegated checks from
 -doc #{since => <<"0.0.4">>}.
 -type error_code() :: invalid_program_launch | invalid_program_options |
     invalid_program_directory | invalid_option | invalid_environment |
-    unsupported_capability | invalid_program | invalid_text | command_limit |
-    application_unavailable | invalid_tmux_version | program_client_probe_failed |
+    invalid_argument | unsupported_capability | invalid_program | invalid_text |
+    command_limit | application_unavailable | invalid_tmux_version |
+    program_client_probe_failed |
     program_busy | program_active | program_expired | program_not_running |
     program_input_busy | program_owner_exited | program_owner_unavailable |
     program_worker_failed | program_stopped | too_many_waiters | await_timeout |
