@@ -325,12 +325,14 @@ A failing hook gives `command_error`, such as `after-display-message`, or
 `after-set-hook` before tmux 3.8. An `after-display-message` hook that prints
 gives `invalid_pane_state`.
 
-`deadline_ms` bounds the whole call, from its first read of the pane. From
-tmux 3.8 the server gets at most 5 seconds of that time to register the wait
-(for `tmux_program`, the full `deadline_ms`). Before tmux 3.8 it gets up to
-900 ms to set the private hook. A call ends after its deadline only when tmux
-is slow to answer: its reads of the pane can take up to 2,500 ms more in total,
-and cleanup up to 900 ms.
+`deadline_ms` bounds the whole call, from its first read of the pane. The
+server gets at most 5 seconds of that time to register the wait (for
+`tmux_program`, the full `deadline_ms`). On tmux 3.5 to 3.7c, caller-initiated
+cancellation or reaching `deadline_ms` while a user's `run-shell` hook prints
+or exits nonzero can still end the tmux server; that is a tmux limitation fixed
+in 3.8. A call ends after its deadline only when tmux is slow to answer: its
+reads of the pane can take up to 2,500 ms more in total, and cleanup up to
+900 ms.
 
 An endpoint admits 64 operations, and a wait needs two of them while it
 registers. About 30 waits can start together on one endpoint, and fewer on an
