@@ -113,8 +113,6 @@ server until its current screen contains the requested bytes. Use
 -define(PROCESS_CHECK_MS, 100).
 %% Time after the deadline that the reads of one wait share.
 -define(LATE_READ_MS, 2500).
-%% Limit for tmux to register a wait on an endpoint that other callers use.
--define(REGISTER_MS, 5000).
 %% What a program run keeps of its deadline to read the screen.
 -define(RUN_READ_MS, 2000).
 
@@ -325,14 +323,12 @@ A failing hook gives `command_error`, such as `after-display-message`, or
 `after-set-hook` before tmux 3.8. An `after-display-message` hook that prints
 gives `invalid_pane_state`.
 
-`deadline_ms` bounds the whole call, from its first read of the pane. The
-server gets at most 5 seconds of that time to register the wait (for
-`tmux_program`, the full `deadline_ms`). On tmux 3.5 to 3.7c, caller-initiated
-cancellation or reaching `deadline_ms` while a user's `run-shell` hook prints
-or exits nonzero can still end the tmux server; that is a tmux limitation fixed
-in 3.8. A call ends after its deadline only when tmux is slow to answer: its
-reads of the pane can take up to 2,500 ms more in total, and cleanup up to
-900 ms.
+`deadline_ms` bounds the whole call, including wait registration, from its
+first read of the pane. On tmux 3.5 to 3.7c, caller-initiated cancellation or
+reaching `deadline_ms` while a user's `run-shell` hook prints or exits nonzero
+can end the tmux server; that is a tmux limitation fixed in 3.8. A call ends
+after its deadline only when tmux is slow to answer: its reads of the pane can
+take up to 2,500 ms more in total, and cleanup up to 900 ms.
 
 An endpoint admits 64 operations, and a wait needs two of them while it
 registers. About 30 waits can start together on one endpoint, and fewer on an
@@ -486,7 +482,7 @@ bind_exit_process(#{pid := Pid} = Generation) ->
 await_live_exit(Server, Target, Until, Start, Generation, Tty) ->
     maybe
         {ok, Owner, Operation} ?=
-            tmux_pane_exit_owner:start(Server, Target, Until, register_by(Until, Start), Tty),
+            tmux_pane_exit_owner:start(Server, Target, Until, Until, Tty),
         try
             maybe
                 {ok, _, Bound} ?= exit_state(Server, Target, Until),
@@ -504,11 +500,6 @@ await_live_exit(Server, Target, Until, Start, Generation, Tty) ->
             {error, #{code => pane_generation_unavailable}};
         {error, _} = Error -> Error
     end.
-
-%% A start function belongs to a run on its own private server, which shares its
-%% endpoint with no other caller.
-register_by(Until, none) -> min(Until, erlang:monotonic_time(millisecond) + ?REGISTER_MS);
-register_by(Until, _) -> Until.
 
 %% From tmux 3.7 a pane whose process left unread output stays alive until its
 %% terminal closes, and the pin keeps the terminal open. A removed pane has no
