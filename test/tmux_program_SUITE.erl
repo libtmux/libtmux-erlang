@@ -7,7 +7,8 @@
          literal_argv/1, owned_exit/1, owned_cleanup/1, slow_setup/1,
          default_capture/1, unread_output/1, replaced_unread_output/1,
          writing_descendant/1, piped_output/1, removed_pane/1, closed_terminal/1, cut_start/1,
-         emptied_pane/1, unlisted_release/1, short_reply/1, lost_terminal_hold/1]).
+         emptied_pane/1, unlisted_release/1, short_reply/1, lost_terminal_hold/1,
+         unicode_and_vt/1]).
 
 %% Shell text that keeps a program until its output is on the screen. tmux
 %% answers the cursor position request after it has read what came before.
@@ -24,7 +25,8 @@ groups() ->
                      retained_slots, controller_crash, setup_retirement, running_stop,
                      slow_setup, unread_output, replaced_unread_output,
                      writing_descendant, piped_output, removed_pane, closed_terminal, cut_start,
-                     emptied_pane, unlisted_release, short_reply, lost_terminal_hold]}].
+                     emptied_pane, unlisted_release, short_reply, lost_terminal_hold,
+                     unicode_and_vt]}].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -798,6 +800,60 @@ lost_terminal_hold(Config) ->
             tmux_program:await(Program, infinity)
     after retire_program(Program)
     end.
+
+%% Verify UTF-8, combining marks, wide-char wrap, SGR stripping, CRLF/CR, tabs,
+%% invalid UTF-8 replacement, pending UTF-8 byte counting, byte-limit cutoff
+%% without partial code points, and non-ASCII literal argv.
+unicode_and_vt(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    Code = <<"printf 'caf\\303\\251   \\n';"
+             "printf 'abcdefgh\\346\\227\\245\\n';"
+             "printf 'e\\314\\201\\n';"
+             "printf '\\033[31mred\\033[0m\\r\\n';"
+             "printf 'ab\\rX\\n';"
+             "printf 'A\\tB\\n';"
+             "printf '\\360\\237\\232\\200\\n';"
+             "printf 'bad:\\377\\376:\\200\\n'; ", ?SETTLE>>,
+    {ok, #{exit := {status, 0}, screen := Screen, encoding := terminal_bytes,
+           pending_bytes := 0, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, Code],
+                         #{width => 9, height => 14}),
+    Expected = <<"caf", 16#c3, 16#a9, "\n",
+                 "abcdefgh\n",
+                 16#e6, 16#97, 16#a5, "\n",
+                 "e", 16#cc, 16#81, "\n",
+                 "red\n",
+                 "Xb\n",
+                 "A\tB\n",
+                 16#f0, 16#9f, 16#9a, 16#80, "\n",
+                 "bad:", 16#ef, 16#bf, 16#bd, 16#ef, 16#bf, 16#bd,
+                 ":", 16#ef, 16#bf, 16#bd, "\n">>,
+    {0, _} = binary:match(Screen, Expected),
+    %% Pending escape with UTF-8 bytes counts raw bytes (2 for U+00E9, not 8).
+    {ok, #{exit := {status, 0}, pending_bytes := 9, cleanup := complete}} =
+        tmux_program:run(Executable,
+            [<<"/bin/sh">>, <<"-c">>, <<"printf '\\033]0;caf\\303\\251'; sleep 0.2">>],
+            #{height => 2}),
+    %% Boundary cutoff is all-or-nothing: exact 6 bytes pass, 5 omits screen.
+    Cafe = <<"caf", 16#c3, 16#a9, "\n">>,
+    CafeCode = <<"printf 'caf\\303\\251'; ", ?SETTLE>>,
+    {ok, #{exit := {status, 0}, screen := Cafe, cleanup := complete}} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, CafeCode],
+                         #{width => 10, height => 1, history_lines => 0, max_bytes => 6}),
+    {error, #{code := output_limit, stream := stdout, limit := 5,
+              exit := {status, 0}, cleanup := complete} = Over} =
+        tmux_program:run(Executable, [<<"/bin/sh">>, <<"-c">>, CafeCode],
+                         #{width => 10, height => 1, history_lines => 0, max_bytes => 5}),
+    false = maps:is_key(screen, Over),
+    %% Non-ASCII UTF-8 argv reaches the program intact.
+    Utf8Arg1 = <<"caf", 16#c3, 16#a9>>,
+    Utf8Arg2 = unicode:characters_to_binary("日本語"),
+    Print = <<"printf '<%s>\\n' \"$@\"; ", ?SETTLE>>,
+    {ok, #{exit := {status, 0}, screen := ArgScreen, cleanup := complete}} =
+        tmux_program:run(Executable,
+            [<<"/bin/sh">>, <<"-c">>, Print, <<"prog">>, Utf8Arg1, Utf8Arg2],
+            #{width => 20, height => 4}),
+    {0, _} = binary:match(ArgScreen, <<"<", Utf8Arg1/binary, ">\n<", Utf8Arg2/binary, ">\n">>).
 
 %% respawn-pane -E ends the program and leaves its pane empty, with the same ID
 %% and terminal, for text from any client. The second run ends its client at the byte limit.

@@ -152,9 +152,12 @@ launch_argv(Config) ->
             [<<"#!/bin/sh\nprintf 'arguments=%s\\n' \"$#\" > '">>, Report, <<"'\n">>]),
         ok = file:change_mode(Alone, 8#700),
         Record = <<"printf '<%s>\\n' \"$@\" > \"$0\"">>,
-        Literal = [<<"a b">>, <<"$HOME">>, <<>>, <<"semi;">>],
+        Utf8 = unicode:characters_to_binary("café日本語"),
+        Literal = [<<"a b">>, <<"$HOME">>, <<>>, <<"semi;">>, Utf8,
+                   <<"'q' \"d\"">>, <<"#\\">>, <<"-n">>],
         Cases = [{[<<"/bin/sh">>, <<"-c">>, Record, Report | Literal],
-                  <<"<a b>\n<$HOME>\n<>\n<semi;>\n">>},
+                  <<"<a b>\n<$HOME>\n<>\n<semi;>\n<", Utf8/binary, ">\n",
+                    "<'q' \"d\">\n<#\\>\n<-n>\n">>},
                  {[list_to_binary(Alone)], <<"arguments=0\n">>}],
         Idle = #{launch => #{argv => [<<"/bin/cat">>]}},
         Track = fun(Pane) ->
@@ -181,7 +184,7 @@ launch_argv(Config) ->
             lists:foreach(fun(Start) ->
                 {ok, _} = Start(#{launch => #{argv => Argv}}),
                 {ok, #{exit_status := 0, stdout := Expected}} = tmux_transport:run(
-                    <<"/bin/cat">>, [Report], #{timeout_ms => 900, max_stdout => 64})
+                    <<"/bin/cat">>, [Report], #{timeout_ms => 900, max_stdout => 128})
             end, Starts)
         end, Cases)
     end).
