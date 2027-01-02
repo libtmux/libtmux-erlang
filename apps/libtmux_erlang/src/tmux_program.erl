@@ -2,26 +2,34 @@
 -moduledoc """
 Run an application in a PTY on a private tmux server.
 
-Pass an absolute path to tmux and a list of binary arguments starting with
-the application's absolute path. tmux runs that argv without a shell. The
-result reads history counters that tmux formats from 3.8. Check the minimum
-with `tmux_capability:describe/1` and the feature `program_owned`.
+Pass the absolute path to tmux (`TmuxPath`) and a list of binary arguments
+starting with the application's absolute path. tmux runs that argv without a
+shell. The result reads history counters that tmux formats from 3.8. Check the
+minimum with `tmux_capability:describe/1` and the feature `program_owned`.
 
 `run/3` starts, awaits and releases the program. Use `start/3` when you need
 to send input, wait from more than one process or request an early stop.
 The caller that starts the program owns its lifetime.
 
-The screen in a result is what tmux has read from the program's terminal. When
-a program exits right after writing, the end of its output can be missing,
+`screen` holds the raw bytes from `capture-pane -p -S -` on a server started
+with `-u` (UTF-8 mode). Attributes are dropped, trailing spaces are trimmed,
+wrapped lines are split at `width` with `\n`, CRLF becomes `\n`, tabs are
+kept, and invalid UTF-8 bytes become U+FFFD. `pending_bytes` counts bytes in
+incomplete escape sequences from `capture-pane -p -P -C`, decoding octal
+`\ooo` escapes as one byte each. When `screen` or `pending_bytes` exceeds
+the limit, `output_limit` omits `screen` altogether, so no UTF-8 code point
+or escape sequence is ever cut.
+
+When a program exits right after writing, the end of its output can be missing,
 while the exit status or signal is exact.
 
 See [Run a program in a private terminal](programs.md) for an executable
-example, capture limits and cleanup recovery.
+example, error codes, capture limits and cleanup recovery.
 """.
 -include_lib("kernel/include/file.hrl").
 -export([start/3, run/3, await_started/2, await/2, send_text/2, stop/1, release/1]).
--export([submit_input/2, settled_capture/2]).
--export_type([t/0, options/0, result/0, capture/0, history/0]).
+-export([submit_input/2, settled_capture/2, capture_result/5, capture_output/2, count_pending/2]).
+-export_type([t/0, options/0, result/0, capture/0, history/0, error_code/0, error_detail/0]).
 %% Time to read a screen again that keeps changing after its program has gone.
 -define(SETTLE_MS, 1000).
 %% What a run keeps of its deadline to hand over a capture.
@@ -50,24 +58,53 @@ lower bound for the rows a screen lacks. tmux counts none with
 
 -doc """
 The verified application exit, rendered terminal bytes and cleanup receipt.
-`screen_settled` is `false` when output was still arriving at the last read,
-for example from a child that writes without a pause. `screen` then lacks what
-came later. `true` does not prove that `screen` is complete: a child can write
-again after the last read, and tmux can have lost the end of the output of a
-program that exits right after writing.
+`encoding := terminal_bytes` means raw bytes from `capture-pane -p -S -` on a
+UTF-8 (`-u`) tmux server with no re-encoding: SGR attributes are dropped,
+trailing spaces are trimmed, wrapped lines are split at `width` with `\n`,
+CRLF is normalized to `\n`, tabs are kept, and invalid UTF-8 bytes become
+U+FFFD. `screen_settled` is `false` when output was still arriving at the last
+read, for example from a child that writes without a pause. `screen` then
+lacks what came later. `true` does not prove that `screen` is complete: a
+child can write again after the last read, and tmux can have lost the end of
+the output of a program that exits right after writing.
 """.
 -type capture() :: #{exit := tmux_pane:exit(), screen := binary(),
     screen_settled := boolean(), encoding := terminal_bytes,
     history := history(), pending_bytes := non_neg_integer(), cleanup := complete}.
 
--doc "A completed capture or a structured failure. A nonzero exit can have a complete capture.".
--type result() :: {ok, capture()} | {error, map()}.
+-doc """
+Error codes returned by `tmux_program`. Delegated checks from
+`tmux_capability`, `tmux_owned_server`, `tmux_pane`, `tmux_observe` or
+`tmux_operation` can also return their own codes.
+""".
+-doc #{since => <<"0.0.4">>}.
+-type error_code() :: invalid_program_launch | invalid_program_options |
+    invalid_program_directory | invalid_program | invalid_text | command_limit |
+    application_unavailable | invalid_tmux_version | program_client_probe_failed |
+    program_busy | program_active | program_expired | program_not_running |
+    program_input_busy | program_owner_exited | program_owner_unavailable |
+    program_worker_failed | program_stopped | too_many_waiters | await_timeout |
+    admission_expired | deadline | resource_expired | target_gone |
+    program_generation_changed | program_terminal_unavailable |
+    program_launch_failed | program_launch_unverified | program_action_unconfirmed |
+    invalid_program_capture | output_limit | input_unconfirmed |
+    program_cleanup_incomplete | cleanup_timeout | atom().
 
--doc "Start a private terminal, await its result and release the result handle.".
--spec run(binary(), [binary()], options()) -> result().
-run(Executable, Argv, Options) ->
+-doc "Structured failure returned by `tmux_program` operations.".
+-doc #{since => <<"0.0.4">>}.
+-type error_detail() :: #{code := error_code(), atom() => term()}.
+
+-doc "A completed capture or a structured failure. A nonzero exit can have a complete capture.".
+-type result() :: {ok, capture()} | {error, error_detail()}.
+
+-doc """
+Start a private terminal, await its result and release the result handle.
+`TmuxPath` is the absolute path to the tmux executable.
+""".
+-spec run(TmuxPath :: binary(), Argv :: [binary()], options()) -> result().
+run(TmuxPath, Argv, Options) ->
     maybe
-        {ok, Program} ?= start(Executable, Argv, Options),
+        {ok, Program} ?= start(TmuxPath, Argv, Options),
         try await(Program, infinity)
         after _ = release(Program)
         end
@@ -75,21 +112,24 @@ run(Executable, Argv, Options) ->
 
 -doc """
 Admit a run and return its handle while native setup continues.
-The deadline covers setup, execution and capture. Cleanup is collected
-separately. Eight program slots are shared across each Erlang node.
+`TmuxPath` is the absolute path to the tmux executable. The deadline covers
+setup, execution and capture. Cleanup is collected separately. Eight program
+slots are shared across each Erlang node.
 """.
--spec start(binary(), [binary()], options()) -> {ok, t()} | {error, map()}.
-start(Executable, Argv, Options) ->
+-spec start(TmuxPath :: binary(), Argv :: [binary()], options()) ->
+    {ok, t()} | {error, error_detail()}.
+start(TmuxPath, Argv, Options) ->
     maybe
-        {ok, #{deadline := Deadline} = Config} ?= prepare(Executable, Argv, Options, now_ms()),
+        {ok, #{deadline := Deadline} = Config} ?= prepare(TmuxPath, Argv, Options, now_ms()),
         case application:ensure_all_started(libtmux_erlang) of
-            {ok, _} -> tmux_program_owner:start(Deadline, fun(Context) -> execute(Config, Context) end);
+            {ok, _} ->
+                tmux_program_owner:start(Deadline, fun(Context) -> execute(Config, Context) end);
             {error, _} -> {error, #{code => application_unavailable, outcome => not_started}}
         end
     end.
 
 -doc "Wait for the launch gate to open. Use `await/2` for the application result.".
--spec await_started(t(), timeout()) -> {ok, #{state := released}} | {error, map()}.
+-spec await_started(t(), timeout()) -> {ok, #{state := released}} | {error, error_detail()}.
 await_started(Program, Timeout) -> tmux_program_owner:request(Program, started, Timeout).
 
 -doc "Wait for the result and cleanup receipt. An `await_timeout` leaves the run active.".
@@ -101,16 +141,16 @@ Send up to 2,000 literal input bytes to the live program. The program's terminal
 settings govern how it reads the bytes. A second input request returns
 `program_input_busy` while the first occupies the input slot.
 """.
--spec send_text(t(), binary()) -> {ok, #{bytes := non_neg_integer()}} | {error, map()}.
+-spec send_text(t(), binary()) -> {ok, #{bytes := non_neg_integer()}} | {error, error_detail()}.
 send_text(Program, Text) ->
     tmux_program_owner:send_text(Program, Text).
 
 -doc "Request stop. Use `await/2` to collect the outcome and confirm retirement.".
--spec stop(t()) -> {ok, stop_requested | already_completed} | {error, map()}.
+-spec stop(t()) -> {ok, stop_requested | already_completed} | {error, error_detail()}.
 stop(Program) -> tmux_program_owner:request(Program, stop, 900).
 
 -doc "Discard a completed result. Native resources with unconfirmed retirement keep their slot.".
--spec release(t()) -> ok | {error, map()}.
+-spec release(t()) -> ok | {error, error_detail()}.
 release(Program) -> tmux_program_owner:request(Program, release, 900).
 
 execute(#{executable := Executable} = Config, Context) ->
@@ -140,13 +180,8 @@ prepare(<<"/", _/binary>> = Executable, [<<"/", _/binary>> | _] = Argv, Options,
                  max_bytes => 131072, deadline_ms => 30000},
     Allowed = [cwd | maps:keys(Defaults)],
     Config = maps:merge(Defaults, Options),
-    #{width := Width, height := Height, history_lines := History,
-      max_bytes := Bytes, deadline_ms := Deadline} = Config,
     maybe
-        true ?= maps:without(Allowed, Options) =:= #{},
-        true ?= is_integer(Width, 1, 65535) andalso is_integer(Height, 1, 65535)
-            andalso is_integer(History, 0, 65535) andalso Width * (Height + History) =< 1048576
-            andalso is_integer(Bytes, 1, 262144) andalso is_integer(Deadline, 1, 600000),
+        ok ?= validate_options(Allowed, Options, Config),
         {ok, Flags} ?= tmux_args:options(maps:with([width, height, env], Config),
             [{width, dimension, <<"-x">>}, {height, dimension, <<"-y">>},
              {env, environment, <<"-e">>}]),
@@ -154,19 +189,43 @@ prepare(<<"/", _/binary>> = Executable, [<<"/", _/binary>> | _] = Argv, Options,
         {ok, Helper} ?= helper(),
         Tag = binary:encode_hex(crypto:strong_rand_bytes(12), lowercase),
         Run = #{executable => Executable, argv => Argv, flags => Flags, cwd => Cwd,
-                history_lines => History, max_bytes => Bytes, helper => Helper,
+                history_lines => maps:get(history_lines, Config),
+                max_bytes => maps:get(max_bytes, Config), helper => Helper,
                 channel => <<"libtmux-program-", Tag/binary>>,
                 diagnostic => <<"@libtmux-program-report-", Tag/binary>>,
-                deadline => Started + Deadline},
+                deadline => Started + maps:get(deadline_ms, Config)},
+        %% Check argv size against a 99-byte placeholder socket before launch.
         {ok, _} ?= spawn_command(binary:copy(<<"s">>, 99), Run),
         {ok, Run#{executable := binary:copy(Executable), cwd := binary:copy(Cwd),
                   argv := [binary:copy(Arg) || Arg <- Argv],
                   flags := [binary:copy(Flag) || Flag <- Flags]}}
-    else
-        false -> {error, #{code => invalid_program_options}};
-        {error, _} = Error -> Error
     end;
-prepare(_, _, _, _) -> {error, #{code => invalid_program_launch}}.
+prepare(<<"/", _/binary>>, _, Options, _) when is_map(Options) ->
+    {error, #{code => invalid_program_launch, path => [argv]}};
+prepare(<<"/", _/binary>>, _, _, _) ->
+    {error, #{code => invalid_program_options, path => []}};
+prepare(_, _, _, _) ->
+    {error, #{code => invalid_program_launch, path => [tmux]}}.
+
+validate_options(Allowed, Options, #{width := Width, height := Height, history_lines := History,
+                                     max_bytes := Bytes, deadline_ms := Deadline}) ->
+    case maps:keys(maps:without(Allowed, Options)) of
+        Unknown when Unknown =/= [] ->
+            {error, #{code => invalid_program_options, path => [hd(lists:sort(Unknown))]}};
+        [] when not is_integer(Width, 1, 65535) ->
+            {error, #{code => invalid_program_options, path => [width]}};
+        [] when not is_integer(Height, 1, 65535) ->
+            {error, #{code => invalid_program_options, path => [height]}};
+        [] when not is_integer(History, 0, 65535) ->
+            {error, #{code => invalid_program_options, path => [history_lines]}};
+        [] when Width * (Height + History) > 1048576 ->
+            {error, #{code => invalid_program_options, path => [width, height, history_lines]}};
+        [] when not is_integer(Bytes, 1, 262144) ->
+            {error, #{code => invalid_program_options, path => [max_bytes]}};
+        [] when not is_integer(Deadline, 1, 600000) ->
+            {error, #{code => invalid_program_options, path => [deadline_ms]}};
+        [] -> ok
+    end.
 
 directory(default) ->
     case file:get_cwd() of
@@ -438,6 +497,9 @@ held_terminal(Identity, Pid) ->
     end.
 
 %% The sequence ends with the check for an emptied pane, so it succeeds for one.
+-doc false.
+-spec capture_output({ok, map()} | {error, map()}, binary()) ->
+    {ok, {complete | limited, binary()}} | {error, map()}.
 capture_output({ok, _}, _) -> {error, #{code => program_generation_changed}};
 capture_output({error, #{code := command_error, stderr := <<"pane is not empty\n">>,
                          stdout := Output}}, _) -> {ok, {complete, Output}};
@@ -459,6 +521,10 @@ check_emptied({limited, _}, Server, Emptied, Id, Config) ->
         ok
     end.
 
+-doc false.
+-spec capture_result({complete | limited, binary()}, {binary(), binary(), binary()},
+    tmux_pane:exit(), pos_integer(), pos_integer()) ->
+    {{dead | {alive, binary()}}, {ok, map()} | {error, map()}} | {error, map()}.
 capture_result({State, Output}, Target, Outcome, Limit, PendingLimit) ->
     maybe
         [Header, Rest] ?= binary:split(Output, <<"\n">>),
@@ -497,7 +563,9 @@ capture_body(_, complete, _, _, _) ->
 output_limit(Stream, Limit, Metadata) ->
     {error, Metadata#{code => output_limit, stream => Stream, limit => Limit}}.
 
-%% tmux escapes control bytes and backslashes as three octal digits.
+%% tmux escapes control bytes, non-ASCII bytes and backslashes as three octal digits.
+-doc false.
+-spec count_pending(binary(), non_neg_integer()) -> non_neg_integer().
 count_pending(<<$\\, A, B, C, Rest/binary>>, Count)
   when A >= $0, A =< $3, B >= $0, B =< $7, C >= $0, C =< $7 ->
     count_pending(Rest, Count + 1);

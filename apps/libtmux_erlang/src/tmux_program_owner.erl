@@ -177,13 +177,20 @@ initialize(Owner, Token, {StartBy, Deadline, Function}, Ready, Slot) ->
     Activation = erlang:start_timer(StartBy, self(), activate, [{abs, true}]),
     Admission = tmux_admission:new(Token, 1, ?INPUT_BYTES),
     Ready ! {Ready, Admission},
-    {ok, #{owner => Owner, owner_monitor => monitor(process, Owner), owner_alive => true, slot => Slot,
-           token => Token, activation => {Activation, StartBy, Deadline, Function}, timer => none,
-           expiry => none, waiters => #{}, input_admission => Admission, input_sweep => none,
-           version_probe => none, ownership => none, terminal_holder => none, terminal_ready => false,
-           stopping => none, started => false, target => none, input => none,
-           primary => none, result => none, cleanup => none, cleanup_timer => none, unconfirmed => [],
-           requests => gen_server:reqids_new()}}.
+    %% State groups:
+    %%   ownership/slot: owner, owner_monitor, owner_alive, slot, token
+    %%   lifecycle/timers: activation, timer, expiry, stopping, started, cleanup_timer
+    %%   resources: version_probe, ownership, terminal_holder, terminal_ready, target, requests
+    %%   callers/outcome: waiters, input_admission, input_sweep, input, primary, result,
+    %%                    cleanup, unconfirmed
+    {ok, #{owner => Owner, owner_monitor => monitor(process, Owner), owner_alive => true,
+           slot => Slot, token => Token,
+           activation => {Activation, StartBy, Deadline, Function}, timer => none, expiry => none,
+           waiters => #{}, input_admission => Admission, input_sweep => none,
+           version_probe => none, ownership => none, terminal_holder => none,
+           terminal_ready => false, stopping => none, started => false, target => none,
+           input => none, primary => none, result => none, cleanup => none,
+           cleanup_timer => none, unconfirmed => [], requests => gen_server:reqids_new()}}.
 
 -spec handle_continue(callback(), map()) -> {noreply, map()}.
 handle_continue(Function, #{token := Token} = State) ->

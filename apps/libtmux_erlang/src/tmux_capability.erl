@@ -166,7 +166,9 @@ ok
 #{found => <<"3.3a">>,required => <<"3.4">>}
 ```
 """.
--spec require(tmux_version:t(), feature()) -> ok | {error, refusal() | map()}.
+-spec require(tmux_version:t(), feature()) ->
+    ok | {error, refusal() | #{code := unknown_capability, capability := term()}
+             | #{code := invalid_version}}.
 require(Version, Feature) ->
     maybe
         {ok, #{minimum := Minimum, supported := Supported}} ?= decision(Version, Feature),
