@@ -3,8 +3,8 @@
 Get the released core on [Hex](https://hex.pm/packages/libtmux_erlang) and
 its API documentation on [HexDocs](https://libtmux-erlang.hexdocs.pm/readme.html).
 
-- **tmux:** Supports 3.3a through 3.8b on Linux x86_64 and arm64. The table
-  below lists the routine CI tests.
+- **tmux:** Supports 3.3a through 3.8b on Linux x86_64 and arm64 (WSL is
+  untested in CI). The table below lists the routine CI tests.
 - **Erlang/OTP:** 29 only. The application refuses to start on another release,
   and older-OTP branches are not maintained.
 - **Native records:** experimental in OTP 29. Do not persist their internals or
@@ -46,8 +46,11 @@ which mechanism `tmux_pane:wait_exit/2` will use on that daemon.
 uses a supervised hook. The caller uses the same wait function in both cases.
 
 The [capability manifest](../capabilities.json) lists each gate's minimum,
-APIs, commands, and refusal or fallback behavior. The endpoint caches its
-observed version. Commands recheck endpoint identity before dispatch.
+APIs, commands, and refusal or fallback behavior. `program-argv` sits at the
+3.3a floor, so `tmux_server:open/1` refuses older daemons with
+`unsupported_tmux_version` before the launch APIs run, while
+`tmux_capability:require/2` returns `t:tmux_capability:refusal/0`. The endpoint
+caches its observed version. Commands recheck endpoint identity before dispatch.
 
 From tmux 3.7 a slow server can cut the reply to that check short. The library
 then checks once more. If that reply is cut too, the command returns

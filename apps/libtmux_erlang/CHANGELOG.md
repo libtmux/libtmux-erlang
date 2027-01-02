@@ -31,10 +31,10 @@
   `tmux_program:run/3` or `start/3` names `capability => program_owned`, and
   `tmux_capability:manifest/0` publishes the ID `program-owned` in place of
   `program-history`. The requirement stays tmux 3.8.
-- Check literal program arguments with the feature `program_argv` and the
-  native pane-exit event with `pane_exit_event`. The manifest publishes them
-  as `program-argv` and `pane-exit-event` and carries an empty `workarounds`
-  list.
+- Check literal program arguments with the feature `program_argv` and replace
+  `pane_exit_events` with `pane_exit_event` (manifest ID `pane-exit-event` in
+  place of `pane-exit-events`). The manifest publishes `program-argv` and
+  `pane-exit-event` and carries an empty `workarounds` list.
 - Describe the error that `tmux_capability:require/2` returns with the type
   `tmux_capability:refusal/0`. Each refusing manifest entry names
   `t:tmux_capability:refusal/0` as its `error` in place of the atom
@@ -107,6 +107,12 @@
 - Return `program_generation_changed` when another client empties a program's
   pane with `respawn-pane -k -E` on tmux 3.8. The run returned `{ok, _}` with
   the text that the other client had put there as the program's screen.
+- Check `#{pane_id}` in `tmux_program`'s missing-report guard and the pre-3.8
+  hook readiness check, and map a missing pane during capture to `target_gone`.
+- Return `path` on `invalid_program_launch` and `invalid_program_options`,
+  export `tmux_program:error_code/0` and `error_detail/0`, tighten
+  `tmux_capability:require/2`'s spec, and document the `terminal_bytes` capture
+  format, error codes and WSL test scope.
 
 ## 0.0.3 - 2026-11-22
 

@@ -13,7 +13,8 @@
   native command-alias behavior in the ownership, job and compatibility guides.
 - List programs in `capabilities.json` under the IDs the libtmux ports share:
   `program-argv`, `program-owned` in place of `program-history`, and
-  `pane-exit-event`. The manifest gains an empty `workarounds` list.
+  `pane-exit-event` in place of `pane-exit-events`. The manifest gains an
+  empty `workarounds` list.
 - Name each manifest error as a type in the API reference, and let
   libtmux.org build this library's capability rows from the manifest.
 - Support tmux 3.8a and 3.8b. CI still tests 3.3a and 3.8.
