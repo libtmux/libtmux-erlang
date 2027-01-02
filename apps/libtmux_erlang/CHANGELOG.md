@@ -26,6 +26,98 @@
 - Report unrecognized tmux client versions as `invalid_tmux_version` when
   starting a managed program. The error includes the required release and
   confirmed probe cleanup.
+- Replace the feature `program_history` with `program_owned` in calls to
+  `tmux_capability:describe/1`, `decision/2` and `require/2`. A refusal from
+  `tmux_program:run/3` or `start/3` names `capability => program_owned`, and
+  `tmux_capability:manifest/0` publishes the ID `program-owned` in place of
+  `program-history`. The requirement stays tmux 3.8.
+- Check literal program arguments with the feature `program_argv` and replace
+  `pane_exit_events` with `pane_exit_event` (manifest ID `pane-exit-event` in
+  place of `pane-exit-events`). The manifest publishes `program-argv` and
+  `pane-exit-event` and carries an empty `workarounds` list.
+- Describe the error that `tmux_capability:require/2` returns with the type
+  `tmux_capability:refusal/0`. Each refusing manifest entry names
+  `t:tmux_capability:refusal/0` as its `error` in place of the atom
+  `unsupported_capability`. The returned map is unchanged.
+- Give each setup step of `tmux_program:run/3` and `start/3` the time
+  `deadline_ms` has left. The tmux version check, the server start, the
+  terminal hold and the registration of the exit wait had 900 ms each, so a
+  slow host failed runs that fit their deadline.
+- Return `stale_pane` from `tmux_pane:wait_exit/2` when the pane was respawned
+  before the call. It waited for the replacement and returned that exit. To
+  wait for the replacement, capture a fresh pane with `tmux_pane:get/2`. tmux
+  from 3.8 does not show that a replacement which ended before the call is
+  another program
+  ([issue 83](https://github.com/libtmux/libtmux-erlang/issues/83)).
+- Give `tmux_pane:wait_exit/2` registration the caller's full `deadline_ms` on
+  both tmux 3.8+ and earlier releases, replacing the earlier 900 ms and
+  5-second caps.
+- Drain stdout and stderr in O(1) memory on internal hook registration and
+  detached hook removal commands so printing hooks over 4 KiB never hit
+  `output_limit` or kill the client on tmux 3.5 to 3.7c. Caller-initiated
+  cancellation or reaching `deadline_ms` beside a hook that prints or exits
+  nonzero remains a tmux limitation fixed in 3.8.
+- Keep a `pane-died` hook of the window or the global table working after a
+  `tmux_pane:wait_exit/2` on tmux 3.5 to 3.7c. The wait left an empty array on
+  the pane, which hides them. It still does on tmux 3.3a and 3.4
+  ([issue 81](https://github.com/libtmux/libtmux-erlang/issues/81)).
+- Count `deadline_ms` of `tmux_pane:wait_exit/2` from its first read of the
+  pane. It started after that read. The reads of a call share 2,500 ms after
+  the deadline, in place of 2,500 ms each.
+- Run more than three `tmux_pane:wait_exit/2` calls on one endpoint at a time.
+  Three used its output capacity, so a fourth wait and other commands got
+  `deadline`. About 30 can start together; with more, some return `busy`.
+- Raise the default `max_bytes` of `tmux_program` from 65,536 to 131,072, which
+  holds a full default terminal of one-byte characters. A screen between the
+  two sizes is now returned where it was `output_limit`. Pass
+  `max_bytes => 65536` to keep the earlier limit.
+- Return the exit status or signal of a program that ends while tmux still has
+  output to read. From tmux 3.7 tmux keeps such a pane alive until its terminal
+  closes, and `tmux_program:run/3` and `tmux_pane:wait_exit/2` hold that
+  terminal. Both used their whole deadline, then returned `deadline` or
+  `exit_status_unavailable`. The pane that `wait_exit/2` returns can now have
+  `dead => false`. Both still wait until tmux has written the output to a pipe
+  that is set on the pane, within the deadline.
+- Tell from `screen_settled` in the result of `tmux_program:run/3` and `await/2`
+  whether output was still arriving at the last read of the screen. It is
+  `false` when a child of the program writes without a pause while the terminal
+  stays open. The run then returns about a second after it first read the
+  screen.
+- Report a pane that is removed or respawned while `tmux_program:run/3` or
+  `tmux_pane:wait_exit/2` waits, in place of waiting for the deadline first. A
+  run whose pane is removed returns `target_gone`; it returned `deadline`.
+- Give each read of the pane the time the deadline of `tmux_program:run/3` or
+  `tmux_pane:wait_exit/2` has left. Each had 2,500 ms, so a slow host could
+  fail a run in its setup or lose an exit that tmux had recorded.
+- Run programs on a tmux release that the option catalogue does not list.
+  `tmux_program:run/3` returned `unsupported_option_catalogue` there, as on
+  tmux 3.8a and 3.8b.
+- Look up the options, hooks and commands of tmux 3.8a and 3.8b.
+- Read most replies of a program's run once more when tmux cuts them short. tmux
+  from 3.7 does so when a format takes over 100 ms, and the run failed with
+  `program_generation_changed` or another error. The program guide lists what
+  can still fail.
+- Keep an endpoint open when tmux cuts the reply to the identity check before a
+  command short. The check is repeated once. One such reply ended the endpoint,
+  and its later calls returned `stale_reference`.
+- Close an endpoint that holds 64 operations and 64 finished results.
+  `tmux_server:close/1` returned `server_expired`, and the endpoint process
+  crashed.
+- Return `deadline` for an operation whose tmux client reaches the deadline
+  before the endpoint does. The code could be `timeout`.
+- Finish the cleanup of a private server whose start ends early. tmux can leave
+  its start lock or an unused socket behind; cleanup stayed incomplete, no retry
+  could finish it, and a `tmux_program` run kept its slot. Both files are now
+  removed. A socket that another process serves is kept.
+- Return `program_generation_changed` when another client empties a program's
+  pane with `respawn-pane -k -E` on tmux 3.8. The run returned `{ok, _}` with
+  the text that the other client had put there as the program's screen.
+- Check `#{pane_id}` in `tmux_program`'s missing-report guard and the pre-3.8
+  hook readiness check, and map a missing pane during capture to `target_gone`.
+- Return `path` on `invalid_program_launch` and `invalid_program_options`,
+  export `tmux_program:error_code/0` and `error_detail/0`, tighten
+  `tmux_capability:require/2`'s spec, and document the `terminal_bytes` capture
+  format, error codes and WSL test scope.
 
 ## 0.0.3 - 2026-11-22
 

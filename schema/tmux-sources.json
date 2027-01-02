@@ -39,6 +39,12 @@
     },
     "3.8": {
       "commit": "7f2a35ad3321f9ba57a1062ca73b1f3ff26aca53"
+    },
+    "3.8a": {
+      "commit": "f07aba2f99e150d262f28844c2ccd6a8a34fb809"
+    },
+    "3.8b": {
+      "commit": "b6643ae547bb042f925024e75b4e5d1ad7597419"
     }
   }
 }

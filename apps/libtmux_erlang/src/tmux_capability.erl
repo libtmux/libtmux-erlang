@@ -4,7 +4,7 @@ Look up native command declarations and feature requirements.
 
 `commands/1` and `command/2` look up declarations by canonical name in the
 source profiles in `profiles/0`. The profiles cover the supported tmux
-3.3a–3.8 releases. Use `tmux_command:raw/2` to send an explicit trusted command.
+3.3a–3.8b releases. Use `tmux_command:raw/2` to send an explicit trusted command.
 
 `describe/1` reports the minimum release and older-daemon behavior for each
 feature. Read the daemon version captured by the endpoint with
@@ -16,12 +16,12 @@ verify the endpoint before dispatch. A minimum check compares versions only.
 """.
 -export([profiles/0, commands/1, command/2, features/0, describe/1,
          decision/2, require/2, manifest/0]).
--export_type([feature/0, feature_info/0, command_info/0]).
+-export_type([feature/0, feature_info/0, command_info/0, refusal/0]).
 
 -doc "Native capabilities described by this library.".
 -type feature() :: native_list_filter | send_client_keys | key_list_format | layout_json |
     paste_sanitize | cleaned_names | rename_replaces | strict_named_target | control_no_detach |
-    control_stream | program_history | pane_exit_events.
+    control_stream | program_argv | program_owned | pane_exit_event.
 -doc """
 The minimum release, public APIs and native commands. `handling` reports
 refusal, fallback, or a native behavior difference. `versions` lists the
@@ -33,6 +33,20 @@ adds `supported` for the requested daemon version.
     handling := refuse | fallback | native_behavior,
     flags := #{binary() => [binary()]}, versions => [binary()], fallback => binary(),
     supported => boolean()}.
+-doc """
+The error `require/2` returns for a daemon older than a feature's minimum.
+`required` and `minimum` hold that release and `found` holds the daemon's.
+An operation that refuses for the same reason can add keys of its own.
+
+A host without readable process children in `/proc` is refused with the same
+`code` and `capability => proc_children`. That map names no release and is
+not a `t:refusal/0`; see
+[Linux process interface](compatibility.md#linux-process-interface).
+""".
+-doc #{since => <<"0.0.4">>}.
+-type refusal() :: #{code := unsupported_capability, capability := feature(),
+    minimum := binary(), found := binary(), required := binary(), hint := binary(),
+    atom() => term()}.
 -doc """
 Native alias, flag declaration and positional bounds, with the exact source
 file, commit and SHA-256. none means no alias or an unbounded positional upper
@@ -137,8 +151,9 @@ decision(Version, Feature) ->
 
 -doc """
 Require a feature's release floor without dispatching I/O.
-An older version returns `unsupported_capability` with the feature name,
-`found`, `required` and a `hint`. `minimum` also holds the required release.
+An older version returns a `t:refusal/0`: `unsupported_capability` with the
+feature name, `found`, `required` and a `hint`. `minimum` also holds the
+required release.
 Development builds and RCs precede the corresponding stable release.
 Unknown features and malformed parsed versions return distinct errors.
 
@@ -151,7 +166,9 @@ ok
 #{found => <<"3.3a">>,required => <<"3.4">>}
 ```
 """.
--spec require(tmux_version:t(), feature()) -> ok | {error, map()}.
+-spec require(tmux_version:t(), feature()) ->
+    ok | {error, refusal() | #{code := unknown_capability, capability := term()}
+             | #{code := invalid_version}}.
 require(Version, Feature) ->
     maybe
         {ok, #{minimum := Minimum, supported := Supported}} ?= decision(Version, Feature),
@@ -166,7 +183,9 @@ require(Version, Feature) ->
 
 -doc """
 Return the operation gates as a JSON-compatible map. The runtime floor applies
-independently of each feature minimum.
+independently of each feature minimum. A refusing entry names `t:refusal/0`
+as its `error`. `workarounds` is empty: the registry describes no
+release-specific defect.
 """.
 -spec manifest() -> map().
 manifest() ->
@@ -174,7 +193,8 @@ manifest() ->
       floor => #{minimum => tmux_version:floor()},
       capabilities => [manifest_entry(Feature, Info) ||
           Feature <- features(), {ok, Info} <- [describe(Feature)],
-          maps:get(handling, Info) =/= native_behavior]}.
+          maps:get(handling, Info) =/= native_behavior],
+      workarounds => []}.
 
 manifest_entry(Feature, Info) ->
     #{minimum := Minimum, name := Name, description := Description,
@@ -185,7 +205,7 @@ manifest_entry(Feature, Info) ->
         commands => [#{command => Command, flags => maps:get(Command, Flags, [])}
                      || Command <- Commands]},
     case Handling of
-        refuse -> Entry#{error => <<"unsupported_capability">>};
+        refuse -> Entry#{error => <<"t:tmux_capability:refusal/0">>};
         fallback -> Entry#{fallback => maps:get(fallback, Info)}
     end.
 
@@ -204,16 +224,29 @@ registry() ->
           [<<"tmux_capability:require/2">>], #{<<"list-keys">> => [<<"-F">>]}),
       layout_json => native_feature(layout_json, <<"JSON window layouts">>,
           [<<"tmux_window:select_layout/2">>, <<"tmux_capability:require/2">>], #{}),
-      pane_exit_events => #{minimum => <<"3.8">>, name => <<"Native pane exit events">>,
+      pane_exit_event => #{minimum => <<"3.8">>, name => <<"Native pane exit events">>,
           description => <<"Wait for a pane's native death event without changing hooks.">>,
           commands => [<<"wait-for">>],
           flags => #{<<"wait-for">> => [<<"-E">>, <<"-F">>, <<"-l">>]},
           apis => [<<"tmux_pane:wait_exit/2">>], handling => fallback,
           fallback => <<"supervised-pane-died-hook">>, versions => [<<"3.8">>]},
-      program_history => #{minimum => <<"3.8">>, name => <<"Program history counters">>,
-          description => <<"Report discarded lines in an owned program's final screen.">>,
+      program_argv => #{minimum => tmux_version:floor(), name => <<"Literal program arguments">>,
+          description => <<"Start a program from an executable and literal arguments that no shell reads.">>,
+          commands => [<<"new-session">>, <<"new-window">>, <<"split-window">>,
+                       <<"respawn-pane">>, <<"respawn-window">>],
+          flags => #{},
+          %% tmux_program takes an argv too, but refuses below program_owned.
+          apis => [<<"tmux_session:create/2">>, <<"tmux_window:create/2">>,
+                   <<"tmux_pane:split/2">>, <<"tmux_pane:respawn/2">>,
+                   <<"tmux_window:respawn/2">>],
+          handling => refuse},
+      %% The capture reads history_added, history_collected, history_generation
+      %% and pane_output_generation, which tmux formats from 3.8.
+      program_owned => #{minimum => <<"3.8">>, name => <<"Owned programs">>,
+          description => <<"Run a program in a private terminal and collect its exit, bounded screen and cleanup.">>,
           commands => [<<"display-message">>, <<"capture-pane">>],
-          flags => #{<<"display-message">> => [<<"-F">>], <<"capture-pane">> => [<<"-C">>, <<"-P">>, <<"-S">>]},
+          flags => #{<<"display-message">> => [<<"-F">>, <<"-I">>],
+                     <<"capture-pane">> => [<<"-C">>, <<"-P">>, <<"-S">>]},
           apis => [<<"tmux_program:run/3">>, <<"tmux_program:start/3">>],
           handling => refuse, versions => [<<"3.8">>]},
       paste_sanitize => #{minimum => <<"3.7">>, name => <<"Paste sanitization">>,

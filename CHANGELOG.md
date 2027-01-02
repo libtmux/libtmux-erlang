@@ -11,6 +11,16 @@
   inherited borrowed-socket selectors from package checks.
 - Document explicit borrowed-daemon destruction, borrowed pane-text waits and
   native command-alias behavior in the ownership, job and compatibility guides.
+- List programs in `capabilities.json` under the IDs the libtmux ports share:
+  `program-argv`, `program-owned` in place of `program-history`, and
+  `pane-exit-event` in place of `pane-exit-events`. The manifest gains an
+  empty `workarounds` list.
+- Name each manifest error as a type in the API reference, and let
+  libtmux.org build this library's capability rows from the manifest.
+- Support tmux 3.8a and 3.8b. CI still tests 3.3a and 3.8.
+- State in the [program guide](docs/programs.md#capture-and-cleanup) and the
+  `tmux_program` reference that the end of a program's output can be missing
+  when it exits right after writing.
 
 ## 0.0.3 - 2026-11-22
 

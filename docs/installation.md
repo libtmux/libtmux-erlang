@@ -153,8 +153,8 @@ $ rebar3 shell \
 | --- | --- |
 | Erlang/OTP | 29 |
 | Build tool | Rebar3 |
-| tmux | 3.3a through 3.8 |
-| Platform | Linux, including WSL |
+| tmux | 3.3a through 3.8b |
+| Platform | Linux (WSL is untested in CI) |
 | Native build | C11 compiler, libc headers and make |
 | Core dependencies | OTP kernel, stdlib and crypto; no JSON package or NIF |
 

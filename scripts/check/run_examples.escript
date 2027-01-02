@@ -113,7 +113,7 @@ example(program_demo, Executable) ->
         tmux_transport:run(Tmux, [<<"-V">>], #{timeout_ms => 900, max_stdout => 64}),
     {ok, Version} = tmux_version:parse(Raw),
     Output = program_demo:run(Tmux),
-    case tmux_capability:require(Version, program_history) of
+    case tmux_capability:require(Version, program_owned) of
         ok -> #{literal := _, interactive := _, stopped := complete} = Output;
         {error, #{found := Found, required := Required}} ->
             #{found := Found, required := Required} = Output

@@ -2,9 +2,9 @@
 -moduledoc """
 Parse the output of tmux -V without invoking tmux.
 
-Support covers tmux 3.3a through 3.8, including intermediate releases.
+Support covers tmux 3.3a through 3.8b, including intermediate releases.
 Comparisons order development builds, numbered release candidates, stable
-releases and letter patches. CI tests the endpoints of the supported range. Use
+releases and letter patches. CI tests tmux 3.3a and 3.8. Use
 `tmux_server:version/1` for the daemon version observed by an endpoint.
 """.
 -export([parse/1, require/1, at_least/2, format/1, floor/0]).

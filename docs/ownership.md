@@ -87,6 +87,10 @@ For nested resources:
 - Before removing anything, the controller checks directory and socket
   filesystem identities. It keeps a changed namespace and unexpected files and
   never removes a directory recursively.
+- After a start that ended early, cleanup also removes tmux's start lock and a
+  socket that no process answers.
+- If the Erlang node is killed, the helper still ends the daemon and its
+  processes, but the socket directory stays in `/tmp`.
 - A replacement socket can stay live after the original daemon retires. A later
   stop can retry once the application repairs its namespace.
 - Those checks are observations. They do not reserve paths against concurrent

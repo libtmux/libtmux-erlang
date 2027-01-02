@@ -1,8 +1,8 @@
 -module(tmux_program_owner).
 -moduledoc false.
 -behaviour(gen_server).
--export([start/2, prepare/4, request/3, send_text/2, start_link/7, init/1, handle_continue/2, handle_call/3,
-         handle_cast/2, handle_info/2, format_status/1]).
+-export([start/2, prepare/4, request/3, send_text/2, start_link/7, init/1,
+         handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 -export_type([t/0]).
 -opaque t() :: {program, pid(), reference(), tmux_admission:t()}.
 -type response() :: {ok, map()} | {error, map()}.
@@ -13,14 +13,14 @@
 
 -spec start(integer(), callback()) -> {ok, t()} | {error, map()}.
 start(Deadline, Function) ->
-    StartBy = min(Deadline, now_ms() + ?REQUEST_MS),
     maybe
         {ok, Pool} ?= tmux_registry:program_pool(),
-        {ok, Lease} ?= tmux_admission:reserve(Pool, self(), 1, StartBy),
-        await_preparation(Pool, Lease, StartBy, Deadline, Function)
+        {ok, Lease} ?= tmux_admission:reserve(Pool, self(), 1, Deadline),
+        await_preparation(Pool, Lease, Deadline, Deadline, Function)
     else
         {error, #{code := busy}} -> {error, #{code => program_busy, outcome => not_started}};
-        {error, #{code := admission_expired}} -> {error, #{code => deadline, outcome => not_started}};
+        {error, #{code := admission_expired}} ->
+            {error, #{code => deadline, outcome => not_started}};
         {error, Detail} -> {error, Detail#{outcome => not_started}}
     end.
 
@@ -131,7 +131,10 @@ send_text({program, Pid, _, Admission}, Text) when is_pid(Pid), node(Pid) =:= no
         {ok, Lease} -> input_request(Pid, Admission, Lease, Text, Deadline);
         {error, #{code := busy}} -> {error, #{code => program_input_busy, outcome => not_started}};
         {error, #{code := server_closed}} ->
-            Code = case is_process_alive(Pid) of true -> program_not_running; false -> program_expired end,
+            Code = case is_process_alive(Pid) of
+                true -> program_not_running;
+                false -> program_expired
+            end,
             {error, #{code => Code, outcome => not_started}};
         {error, Detail} -> {error, Detail#{outcome => not_started}}
     end;
@@ -139,7 +142,8 @@ send_text(_, _) -> {error, #{code => invalid_program, outcome => not_started}}.
 
 input_request(Pid, Admission, Lease, Text, Deadline) ->
     Reply = monitor(process, Pid, [{alias, demonitor}]),
-    try tmux_admission:deliver(Admission, Lease, byte_size(Text), {input, binary:copy(Text), Reply}) of
+    Payload = {input, binary:copy(Text), Reply},
+    try tmux_admission:deliver(Admission, Lease, byte_size(Text), Payload) of
         ok ->
             receive
                 {Reply, Result} -> Result;
@@ -177,13 +181,20 @@ initialize(Owner, Token, {StartBy, Deadline, Function}, Ready, Slot) ->
     Activation = erlang:start_timer(StartBy, self(), activate, [{abs, true}]),
     Admission = tmux_admission:new(Token, 1, ?INPUT_BYTES),
     Ready ! {Ready, Admission},
-    {ok, #{owner => Owner, owner_monitor => monitor(process, Owner), owner_alive => true, slot => Slot,
-           token => Token, activation => {Activation, StartBy, Deadline, Function}, timer => none,
-           expiry => none, waiters => #{}, input_admission => Admission, input_sweep => none,
-           version_probe => none, ownership => none, terminal_holder => none, terminal_ready => false,
-           stopping => none, started => false, target => none, input => none,
-           primary => none, result => none, cleanup => none, cleanup_timer => none, unconfirmed => [],
-           requests => gen_server:reqids_new()}}.
+    %% State groups:
+    %%   ownership/slot: owner, owner_monitor, owner_alive, slot, token
+    %%   lifecycle/timers: activation, timer, expiry, stopping, started, cleanup_timer
+    %%   resources: version_probe, ownership, terminal_holder, terminal_ready, target, requests
+    %%   callers/outcome: waiters, input_admission, input_sweep, input, primary, result,
+    %%                    cleanup, unconfirmed
+    {ok, #{owner => Owner, owner_monitor => monitor(process, Owner), owner_alive => true,
+           slot => Slot, token => Token,
+           activation => {Activation, StartBy, Deadline, Function}, timer => none, expiry => none,
+           waiters => #{}, input_admission => Admission, input_sweep => none,
+           version_probe => none, ownership => none, terminal_holder => none,
+           terminal_ready => false, stopping => none, started => false, target => none,
+           input => none, primary => none, result => none, cleanup => none,
+           cleanup_timer => none, unconfirmed => [], requests => gen_server:reqids_new()}}.
 
 -spec handle_continue(callback(), map()) -> {noreply, map()}.
 handle_continue(Function, #{token := Token} = State) ->

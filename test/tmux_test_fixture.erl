@@ -3,7 +3,7 @@
 -behaviour(gen_server).
 -export([start/1, start/2, info/1, command/2, start_command/2, replace/1, close/1, ensure_closed/1,
          process_identity/1, same_process/2, track_process/2, with_server/2, with_server/3,
-         with_client/4, client_session/1]).
+         with_client/4, client_session/1, unread_writer/0, unread_exit/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -define(READY_MS, 2500).
@@ -51,6 +51,45 @@ start_command(Fixture, Arguments) ->
     #{executable := Executable, socket := Socket} = info(Fixture),
     tmux_transport:start(Executable, [<<"-N">>, <<"-S">>, Socket | Arguments],
                          #{timeout_ms => 5000}).
+
+%% A program that waits, writes 6,000 bytes and exits 7. One read by tmux takes
+%% at most 4,096 of them.
+unread_writer() ->
+    {ok, Directory} = tmux_test_sandbox:fixture_directory(),
+    [Ready, Release] = Fifos =
+        [list_to_binary(filename:join(Directory, Name)) || Name <- ["ready", "release"]],
+    {ok, #{exit_status := 0}} =
+        tmux_transport:run(<<"/usr/bin/mkfifo">>, Fifos, #{timeout_ms => 5000}),
+    Code = <<"printf '%s\\n' \"$$\" > \"$1\"; IFS= read -r line < \"$2\"; ",
+             "printf '%06000d\\n' 1; exit 7">>,
+    {[<<"/bin/sh">>, <<"-c">>, Code, <<"unread-writer">>, Ready, Release], {Ready, Release}}.
+
+%% Stop the daemon while the program writes and exits. It then finds the exit
+%% and unread output together.
+unread_exit({Daemon, {Ready, Release}}) ->
+    {ok, #{exit_status := 0, stdout := PidLine}} =
+        tmux_transport:run(<<"/bin/cat">>, [Ready], #{timeout_ms => 5000, max_stdout => 32}),
+    ok = signal(<<"-STOP">>, Daemon),
+    try
+        {ok, #{exit_status := 0}} = tmux_transport:run(<<"/bin/sh">>,
+            [<<"-c">>, <<"echo > \"$1\"">>, <<"release">>, Release], #{timeout_ms => 5000}),
+        ended(binary_to_integer(string:trim(PidLine)), erlang:monotonic_time(millisecond) + 5000)
+    after ok = signal(<<"-CONT">>, Daemon)
+    end.
+
+signal(Name, Pid) ->
+    {ok, #{exit_status := 0}} = tmux_transport:run(<<"/bin/kill">>,
+        [Name, integer_to_binary(Pid)], #{timeout_ms => 5000}),
+    ok.
+
+ended(Pid, Deadline) ->
+    case tmux_identity:observe(Pid) of
+        {error, #{code := target_gone}} -> ok;
+        {ok, _} ->
+            true = erlang:monotonic_time(millisecond) < Deadline,
+            timer:sleep(1),
+            ended(Pid, Deadline)
+    end.
 
 %% Test-only control attachment. It does not qualify the public transport.
 with_client(Fixture, Session, Environment, Function) ->

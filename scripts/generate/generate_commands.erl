@@ -314,7 +314,7 @@ reference(Data) ->
      "available through `tmux_command:raw/2`.\n\n"
      "## Capability minimums\n\n"
      "Capability minimums name the earliest catalogued source profile for\n"
-     "each feature. Runtime support covers tmux 3.3a\x{2013}3.8, including\n"
+     "each feature. Runtime support covers tmux 3.3a\x{2013}3.8b, including\n"
      "intermediate releases. Routine CI samples only 3.3a and 3.8 on both\n"
      "supported architectures. See\n"
      "[compatibility](compatibility.md) for platform and API qualification.\n\n"

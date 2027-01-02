@@ -1,7 +1,8 @@
 -module(tmux_server_SUITE).
 -compile(nowarn_missing_spec).
 -export([all/0, init_per_suite/1, end_per_suite/1,
-         borrowed_commands/1, cancellation/1, operation_owner/1, stale_endpoint/1,
+         borrowed_commands/1, cancellation/1, client_deadline/1, full_endpoint_close/1,
+         operation_owner/1, short_identity/1, stale_endpoint/1,
          replacement_endpoint/1, retirement_requests/1,
          ownership_transfer/1, transfer_timeout/1, endpoint_owner/1, admission_limits/1, result_retention/1,
          admission_expiry/1, registry_restart/1, command_origins/1,
@@ -9,7 +10,8 @@
          typed_kill_dispatch_replacement/1]).
 
 %% Outer: real tmux commands, operation ownership and borrowed-server survival.
-all() -> [borrowed_commands, cancellation, operation_owner, stale_endpoint,
+all() -> [borrowed_commands, cancellation, client_deadline, full_endpoint_close,
+          operation_owner, short_identity, stale_endpoint,
           replacement_endpoint, retirement_requests,
           ownership_transfer, transfer_timeout, endpoint_owner, admission_limits, result_retention,
           admission_expiry, registry_restart, command_origins, capability_bootstrap,
@@ -258,6 +260,35 @@ cancellation(Config) ->
 
 raw(Name, Arguments) -> {ok, Command} = tmux_command:raw(Name, Arguments), Command.
 
+%% Every cancelled operation pushes one of the 64 retained results out.
+full_endpoint_close(Config) ->
+    with_server(Config, fun(Server, _Fixture) ->
+        lists:foreach(fun(_) ->
+            {ok, _} = tmux_target:run(Server, <<"display-message">>, [<<"-p">>, <<"kept">>], #{})
+        end, lists:seq(1, 64)),
+        fill_endpoint(Server),
+        ok = tmux_server:close(Server)
+    end).
+
+fill_endpoint(Server) ->
+    case tmux_operation:start(Server, raw(<<"wait-for">>, [<<"full">>]), #{deadline_ms => 60000}) of
+        {ok, _} -> fill_endpoint(Server);
+        {error, #{code := busy}} -> ok
+    end.
+
+%% The client ends at the operation's deadline before the endpoint's own timer.
+client_deadline(Config) ->
+    with_server(Config, fun(Server, _Fixture) ->
+        {ok, {operation, Endpoint, _, Lease} = Operation} = tmux_operation:start(Server,
+            raw(<<"wait-for">>, [<<"client-deadline">>]), #{deadline_ms => 2000}),
+        _ = sys:replace_state(Endpoint, fun(#{operations := Operations} = State) ->
+            #{Lease := #{timer := Timer} = Op} = Operations,
+            _ = erlang:cancel_timer(Timer),
+            State#{operations := Operations#{Lease := Op#{timer := none}}}
+        end),
+        {error, #{code := deadline, cleanup := complete}} = tmux_operation:await(Operation, 20000)
+    end).
+
 operation_owner(Config) ->
     with_server(Config, fun(Server, Fixture) ->
         Parent = self(),
@@ -282,6 +313,62 @@ operation_owner(Config) ->
         {ok, #{exit_status := 0}} = tmux_test_fixture:command(Fixture,
             [<<"display-message">>, <<"-p">>, <<"#{pid}">>])
     end).
+
+%% A tmux that is slow to fill in a format cuts the identity reply. Only a
+%% complete reply shows another daemon.
+short_identity(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    {ok, Dir} = tmux_test_sandbox:fixture_directory(),
+    Client = filename:join(Dir, "client"),
+    ok = file:make_symlink(Executable, filename:join(Dir, "tmux")),
+    ok = file:write_file(Client, probe_client()),
+    ok = file:change_mode(Client, 8#700),
+    with_server(Config, fun(_, Fixture) ->
+        #{socket := Socket, server_pid := Pid} = tmux_test_fixture:info(Fixture),
+        {ok, Server} = tmux_server:open(#{socket_path => Socket,
+                                         executable => list_to_binary(Client)}),
+        try
+            {ok, Version} = tmux_server:version(Server),
+            {ok, Origin} = tmux_server:origin(Server),
+            PidText = integer_to_binary(Pid),
+            Pane = <<PidText/binary, $\n>>,
+            Command = fun(Replies) ->
+                _ = [ok = file:write_file(filename:join(Dir, "reply." ++ integer_to_list(N)), Reply)
+                     || {N, Reply} <- lists:enumerate(Replies)],
+                Result = tmux_server:command(Server,
+                    raw(<<"display-message">>, [<<"-p">>, <<"#{pid}">>]), #{deadline_ms => 30000}),
+                {Replies, []} = {Replies, filelib:wildcard("reply.*", Dir)},
+                Result
+            end,
+            NoPid = <<>>, NoVersion = <<PidText/binary, "\t\n">>,
+            _ = [{Cut, {ok, #{stdout := Pane}}} = {Cut, Command([Cut])}
+                 || Cut <- [NoPid, <<$\n>>, NoVersion]],
+            {error, #{code := invalid_server_identity, submitted := false}} =
+                Command([NoPid, NoPid]),
+            {error, #{code := invalid_tmux_version, submitted := false}} =
+                Command([NoVersion, NoVersion]),
+            {ok, Server} = tmux_server:from_origin(Origin),
+            {ok, #{stdout := Pane}} = Command([]),
+            Other = iolist_to_binary([integer_to_binary(Pid + 1), $\t,
+                                      tmux_version:format(Version), $\n]),
+            {error, #{code := stale_server, submitted := false}} = Command([NoPid, Other]),
+            {error, #{code := stale_reference}} = tmux_server:from_origin(Origin)
+        after ok = tmux_server:close(Server)
+        end
+    end).
+
+probe_client() ->
+    <<"#!/bin/sh\n"
+      "dir=$(dirname \"$0\")\n"
+      "case \"$*\" in *list-commands*)\n"
+      "  for reply in \"$dir\"/reply.*; do\n"
+      "    [ -e \"$reply\" ] || break\n"
+      "    cat \"$reply\"\n"
+      "    rm \"$reply\"\n"
+      "    exit 0\n"
+      "  done;;\n"
+      "esac\n"
+      "exec \"$dir/tmux\" \"$@\"\n">>.
 
 stale_endpoint(Config) ->
     with_server(Config, fun(Server, Fixture) ->

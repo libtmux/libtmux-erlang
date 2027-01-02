@@ -1,11 +1,11 @@
 -module(tmux_command_SUITE).
 -compile(nowarn_missing_spec).
 -export([all/0, init_per_suite/1, end_per_suite/1, literal_arguments/1,
-         singleton_argv/1, source_configuration/1, wait_channels/1,
+         singleton_argv/1, launch_argv/1, source_configuration/1, wait_channels/1,
          literal_shell_bytes/1, config_command_round_trip/1, command_sequences/1]).
 
 %% Outer: tmux argv/format parsing and singleton pane-command execution.
-all() -> [literal_arguments, literal_shell_bytes, singleton_argv,
+all() -> [literal_arguments, literal_shell_bytes, singleton_argv, launch_argv,
           source_configuration, wait_channels, config_command_round_trip,
           command_sequences].
 
@@ -139,6 +139,56 @@ singleton_argv(Config) ->
         end
     after ok = tmux_test_fixture:close(Fixture)
     end.
+
+%% Each launch API hands its argv to the program without a shell reading it.
+launch_argv(Config) ->
+    tmux_test_fixture:with_server(proplists:get_value(tmux, Config), fun(Server, Fixture) ->
+        #{directory := Directory} = tmux_test_fixture:info(Fixture),
+        Report = list_to_binary(filename:join(Directory, "argv")),
+        {ok, #{exit_status := 0}} =
+            tmux_transport:run(<<"/usr/bin/mkfifo">>, [Report], #{timeout_ms => 900}),
+        Alone = filename:join(Directory, "one program; alone"),
+        ok = file:write_file(Alone,
+            [<<"#!/bin/sh\nprintf 'arguments=%s\\n' \"$#\" > '">>, Report, <<"'\n">>]),
+        ok = file:change_mode(Alone, 8#700),
+        Record = <<"printf '<%s>\\n' \"$@\" > \"$0\"">>,
+        Utf8 = unicode:characters_to_binary("café日本語"),
+        Raw = <<16#ff, 16#fe>>,
+        Literal = [<<"a b">>, <<"$HOME">>, <<>>, <<"semi;">>, Utf8,
+                   <<"'q' \"d\"">>, <<"#\\">>, <<"-n">>, Raw],
+        Cases = [{[<<"/bin/sh">>, <<"-c">>, Record, Report | Literal],
+                  <<"<a b>\n<$HOME>\n<>\n<semi;>\n<", Utf8/binary, ">\n",
+                    "<'q' \"d\">\n<#\\>\n<-n>\n<", Raw/binary, ">\n">>},
+                 {[list_to_binary(Alone)], <<"arguments=0\n">>}],
+        Idle = #{launch => #{argv => [<<"/bin/cat">>]}},
+        Track = fun(Pane) ->
+            ok = tmux_test_fixture:track_process(Fixture, tmux_model:get(pid, Pane))
+        end,
+        {ok, Session} = tmux_session:create(Server, Idle#{name => <<"idle">>}),
+        {ok, Snapshot} = tmux_server:snapshot(Server),
+        [Window] = tmux_snapshot:windows(Snapshot),
+        lists:foreach(Track, tmux_snapshot:panes(Snapshot)),
+        Starts = [
+            fun(Options) -> tmux_session:create(Server, Options) end,
+            fun(Options) -> tmux_window:create(Session, Options) end,
+            fun(Options) -> tmux_pane:split(Window, Options) end,
+            fun(Options) ->
+                {ok, Pane} = tmux_pane:split(Window, Idle),
+                Track(Pane),
+                tmux_pane:respawn(Pane, Options#{force => true})
+            end,
+            fun(Options) ->
+                {ok, Other} = tmux_window:create(Session, Idle),
+                tmux_window:respawn(Other, Options#{force => true})
+            end],
+        lists:foreach(fun({Argv, Expected}) ->
+            lists:foreach(fun(Start) ->
+                {ok, _} = Start(#{launch => #{argv => Argv}}),
+                {ok, #{exit_status := 0, stdout := Expected}} = tmux_transport:run(
+                    <<"/bin/cat">>, [Report], #{timeout_ms => 900, max_stdout => 128})
+            end, Starts)
+        end, Cases)
+    end).
 
 source_configuration(Config) ->
     tmux_test_fixture:with_server(proplists:get_value(tmux, Config), fun(Server, Fixture) ->

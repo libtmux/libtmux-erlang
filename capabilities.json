@@ -38,7 +38,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "control-stream",
       "name": "Pane output and notifications",
@@ -57,7 +57,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "list-keys-format",
       "name": "Formatted key listings",
@@ -75,7 +75,7 @@
           "flags": []
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "layout-json",
       "name": "JSON window layouts",
@@ -106,7 +106,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "native-list-filter",
       "name": "Native list filters",
@@ -129,7 +129,7 @@
       ],
       "fallback": "supervised-pane-died-hook",
       "handling": "fallback",
-      "id": "pane-exit-events",
+      "id": "pane-exit-event",
       "name": "Native pane exit events",
       "since": "3.8",
       "summary": "Wait for a pane's native death event without changing hooks."
@@ -146,12 +146,49 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "paste-sanitize",
       "name": "Paste sanitization",
       "since": "3.7",
       "summary": "Request native paste sanitization; raw paste uses -S on newer daemons."
+    },
+    {
+      "apis": [
+        "tmux_session:create/2",
+        "tmux_window:create/2",
+        "tmux_pane:split/2",
+        "tmux_pane:respawn/2",
+        "tmux_window:respawn/2"
+      ],
+      "commands": [
+        {
+          "command": "new-session",
+          "flags": []
+        },
+        {
+          "command": "new-window",
+          "flags": []
+        },
+        {
+          "command": "split-window",
+          "flags": []
+        },
+        {
+          "command": "respawn-pane",
+          "flags": []
+        },
+        {
+          "command": "respawn-window",
+          "flags": []
+        }
+      ],
+      "error": "t:tmux_capability:refusal/0",
+      "handling": "refuse",
+      "id": "program-argv",
+      "name": "Literal program arguments",
+      "since": "3.3a",
+      "summary": "Start a program from an executable and literal arguments that no shell reads."
     },
     {
       "apis": [
@@ -162,7 +199,8 @@
         {
           "command": "display-message",
           "flags": [
-            "-F"
+            "-F",
+            "-I"
           ]
         },
         {
@@ -174,12 +212,12 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
-      "id": "program-history",
-      "name": "Program history counters",
+      "id": "program-owned",
+      "name": "Owned programs",
       "since": "3.8",
-      "summary": "Report discarded lines in an owned program's final screen."
+      "summary": "Run a program in a private terminal and collect its exit, bounded screen and cleanup."
     },
     {
       "apis": [
@@ -194,7 +232,7 @@
           ]
         }
       ],
-      "error": "unsupported_capability",
+      "error": "t:tmux_capability:refusal/0",
       "handling": "refuse",
       "id": "send-client-keys",
       "name": "Client-directed keys",
@@ -231,5 +269,6 @@
   ],
   "floor": { "minimum": "3.3a" },
   "port": "erlang",
-  "schema": "libtmux-capabilities/1"
+  "schema": "libtmux-capabilities/1",
+  "workarounds": []
 }

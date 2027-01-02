@@ -109,6 +109,12 @@ server until its current screen contains the requested bytes. Use
 -export([resize_command/2]).
 -export([wait_for_text/3]).
 -export([literal_keys/1, wait_exit/3]).
+%% Milliseconds between two checks of a waited process.
+-define(PROCESS_CHECK_MS, 100).
+%% Time after the deadline that the reads of one wait share.
+-define(LATE_READ_MS, 2500).
+%% What a program run keeps of its deadline to read the screen.
+-define(RUN_READ_MS, 2000).
 
 -export_type([split_options/0, capture_options/0, resize_options/0, respawn_options/0,
               coordinate/0, key/0, break_options/0, join_options/0, swap_options/0,
@@ -269,28 +275,78 @@ returns `remain_on_exit_required`.
 A live wait binds the process and pins its PTY allocation. The owner
 holds that pin through the final read without consuming terminal bytes.
 Respawn returns `stale_pane` and replacement of the daemon returns
-`stale_server`. An exit already published at the first read is a current
-observation. The fast path has no live-generation pin.
+`stale_server`.
+
+The wait is for the process in your row. When the pane was respawned before
+the call, the first read finds another process ID, or one where your row has
+none, and the call returns `stale_pane`. Capture a fresh row with `get/2` to
+wait for the replacement.
+An exit already published at the first read is a current observation. The fast
+path has no live-generation pin. From tmux 3.8 an ended pane has no process
+ID, so the exit of a replacement that ended before the call is returned
+([issue 83](https://github.com/libtmux/libtmux-erlang/issues/83)).
 
 On tmux 3.8, the wait uses a filtered native `pane-died` event. On older
 supported daemons, it registers a private indexed hook and channel.
 Both paths recheck native state before acting on an exit notification.
+
+Before tmux 3.8 the private hook hides a `pane-died` hook of the window or
+the global table while the wait runs, so yours does not run for an exit that
+happens then. At its end the wait keeps the hooks that are set on the pane
+itself. If one was added meanwhile, an entry that does nothing can stay at
+index 0. Before tmux 3.5 an empty `pane-died` array stays on the pane and goes
+on hiding your hook
+([issue 81](https://github.com/libtmux/libtmux-erlang/issues/81)). The private
+hook also stays, and hides yours, when tmux takes more than 900 ms to remove
+it or the removal fails. The call still returns its usual result. Call
+`tmux_hook:unset(Pane, <<"pane-died">>)` after the wait to remove what stayed.
+
+The wait also checks ten times a second, without a tmux command, that the
+process and its terminal still exist. It reads the pane once either has gone.
+
+From tmux 3.7 a pane whose process left unread output stays alive until its
+terminal closes, and the pin keeps the terminal open. The wait then returns
+the status or signal that tmux recorded for the process. The returned pane's
+`dead` field can be `false`, and tmux reads the rest after the call.
+
+A pane with a pipe, such as one from `pipe/3`, stays alive until tmux has
+written the output to the pipe. The wait goes on until then, because removing
+the pane earlier cuts what the pipe receives. When a slow reader or a process
+that still writes keeps the pane alive, the wait returns the exit at its
+deadline, with `dead` set to `false`.
+
 Keep the endpoint open through cleanup. The supervised owner retires the
-wait client when the call ends or its caller dies. A native unset failure
-can leave a legacy hook installed.
+wait client when the call ends or its caller dies.
 
-`deadline_ms` bounds the native wait, starting after the initial
-observation. Setup readiness and cleanup waits each have a 900 ms limit.
-State probes and final capture each use their own 2,500 ms command budget.
-Client retirement can add its cleanup allowance.
+A hook of yours that runs after one of the wait's commands can fail the call.
+A failing hook gives `command_error`, such as `after-display-message`, or
+`after-set-hook` before tmux 3.8. An `after-display-message` hook that prints
+gives `invalid_pane_state`.
 
-- `deadline` means the wait reached its bound. A still-running pane can
-  be waited on again.
+`deadline_ms` bounds the whole call, including wait registration, from its
+first read of the pane. On tmux 3.5 to 3.7c, caller-initiated cancellation or
+reaching `deadline_ms` while a user's `run-shell` hook prints or exits nonzero
+can end the tmux server; that is a tmux limitation fixed in 3.8. A call ends
+after its deadline only when tmux is slow to answer: its reads of the pane can
+take up to 2,500 ms more in total. For cleanup, `release/1` waits up to 900 ms
+while `terminate/2` runs `remove_hook` and `await(Operation, 900)` sequentially
+under a 1,000 ms supervisor shutdown.
+
+An endpoint admits 64 operations, and a wait needs two of them while it
+registers. About 30 waits can start together on one endpoint, and fewer on an
+overloaded host. Once registered, a wait needs one operation.
+
+- `busy` means the endpoint had no room for the wait. Call again when other
+  waits have registered.
+- `deadline` means the wait reached its bound or tmux did not register it in
+  time. A still-running pane can be waited on again.
 - `exit_status_unavailable` means the original process exited and tmux
   has yet to publish a native status or signal.
 - `pane_generation_unavailable` means the wait could not bind its
-  original process and terminal.
-- `target_gone` means the pane disappeared.
+  original process and terminal, for example because the process ended while
+  the wait registered. A second call then returns the exit.
+- `target_gone` means the pane disappeared. The wait does not run on to its
+  deadline.
 
 See [pane-exit errors](diagnostics.md#read-a-pane-exit-error) for remedies.
 To capture a job's final screen, use the [job guide](jobs.md) pattern that
@@ -314,13 +370,28 @@ wait_exit(Pane, Options, Start) ->
     maybe
         {ok, Deadline} ?= exit_deadline(Options),
         {ok, Server, Target} ?= tmux_target:resolve(pane, Pane),
-        {ok, State, Generation} ?= exit_state(Server, Target),
+        Until = erlang:monotonic_time(millisecond) + Deadline,
+        {ok, State, First} ?= exit_state(Server, Target, Until),
+        ok ?= same_process(tmux_model:get(pid, Pane), First),
+        Generation = First#{pipe_until => pipe_until(Until, Start)},
         case State of
-            {exited, Ended} when Start =:= none -> exit_result(Server, Target, Generation, Ended);
+            {exited, Ended} when Start =:= none -> exit_result(Server, Target, Until, Generation, Ended);
             {exited, _} -> {error, #{code => target_already_exited, outcome => not_started}};
-            awaiting_exit -> await_exit(Server, Target, Deadline, Start, Generation)
+            awaiting_exit -> await_exit(Server, Target, Until, Start, Generation)
         end
     end.
+
+%% The caller waits for the process in its row. tmux 3.8 prints no process ID
+%% for an ended pane or a closed terminal, so such a row names none. A pane that
+%% has one again runs another program. tmux prints 0 for an empty pane.
+same_process(Expected, #{pid := Read}) when is_integer(Expected), Read =/= <<>> ->
+    case integer_to_binary(Expected) of
+        Read -> ok;
+        _ -> {error, #{code => stale_pane}}
+    end;
+same_process(none, #{pid := Read}) when Read =/= <<>>, Read =/= <<"0">> ->
+    {error, #{code => stale_pane}};
+same_process(_, _) -> ok.
 
 exit_deadline(Options) when is_map(Options) ->
     case maps:keys(maps:without([deadline_ms], Options)) of
@@ -333,16 +404,31 @@ exit_deadline(Options) when is_map(Options) ->
     end;
 exit_deadline(_) -> {error, #{code => invalid_options, path => []}}.
 
-exit_state(Server, Target) ->
+%% A wait at its deadline still reads the pane to say what it saw. All its reads
+%% share this time after the deadline.
+exit_read_ms(Until) ->
+    max(1, Until + ?LATE_READ_MS - erlang:monotonic_time(millisecond)).
+
+%% From tmux 3.7 a daemon that needs over 100 ms for a format stops there, exits
+%% 0 and leaves the rest out. Read a pane without a terminal once more.
+exit_state(Server, Target, Until) ->
+    case read_exit_state(Server, Target, Until) of
+        {ok, _, #{tty := <<>>}} -> read_exit_state(Server, Target, Until);
+        {error, #{code := invalid_pane_state}} -> read_exit_state(Server, Target, Until);
+        Result -> Result
+    end.
+
+read_exit_state(Server, Target, Until) ->
     Format = <<"#{pane_id}\t#{pane_dead}\t#{remain-on-exit}\t",
-               "#{pane_dead_status}\t#{pane_dead_signal}\t#{pane_pid}\t#{pane_tty}">>,
+               "#{pane_dead_status}\t#{pane_dead_signal}\t#{pane_pid}\t#{pane_pipe}\t#{pane_tty}">>,
     maybe
         {ok, #{stdout := Output}} ?= tmux_target:run(Server, <<"display-message">>,
-            [<<"-p">>, <<"-t">>, Target, <<"-F">>, Format], #{max_stdout => 256}),
+            [<<"-p">>, <<"-t">>, Target, <<"-F">>, Format],
+            #{max_stdout => 256, deadline_ms => exit_read_ms(Until)}),
         [Line, <<>>] ?= binary:split(Output, <<"\n">>),
-        [Id, Dead, Retain, Status, Signal, Pid, Tty] ?= binary:split(Line, <<"\t">>, [global]),
+        [Id, Dead, Retain, Status, Signal, Pid, Pipe, Tty] ?= binary:split(Line, <<"\t">>, [global]),
         {ok, State} ?= parse_exit_state(Target, [Id, Dead, Retain, Status, Signal]),
-        {ok, State, #{pid => Pid, tty => Tty, dead => Dead}}
+        {ok, State, #{pid => Pid, tty => Tty, dead => Dead, pipe => Pipe}}
     else
         Mismatch when not is_tuple(Mismatch); element(1, Mismatch) =/= error ->
             {error, #{code => invalid_pane_state}};
@@ -353,7 +439,9 @@ exit_state(Server, Target) ->
 parse_exit_state(_, [<<>>, _, _, _, _]) -> {error, #{code => target_gone}};
 parse_exit_state(Target, [Target, <<"1">>, _, <<>>, <<>>]) -> {ok, awaiting_exit};
 parse_exit_state(Target, [Target, <<"1">>, _, Status, Signal]) -> parse_exit(Status, Signal);
-parse_exit_state(Target, [Target, <<"0">>, <<"on">>, _, _]) -> {ok, awaiting_exit};
+parse_exit_state(Target, [Target, <<"0">>, <<"on">>, <<>>, <<>>]) -> {ok, awaiting_exit};
+%% tmux has collected the process and still has output to read from the pane.
+parse_exit_state(Target, [Target, <<"0">>, <<"on">>, Status, Signal]) -> parse_exit(Status, Signal);
 parse_exit_state(Target, [Target, <<"0">>, Retention, _, _]) ->
     {error, #{code => remain_on_exit_required, remain_on_exit => Retention}};
 parse_exit_state(_, _) -> {error, #{code => invalid_pane_state}}.
@@ -372,7 +460,7 @@ parse_exit(<<>>, Signal) ->
     end;
 parse_exit(_, _) -> {error, #{code => invalid_pane_state}}.
 
-await_exit(Server, Target, Deadline, Start, Generation) ->
+await_exit(Server, Target, Until, Start, Generation) ->
     Tty = case Generation of
         #{dead := <<"0">>, pid := Pid, tty := Path} when Pid =/= <<>>, Pid =/= <<"0">> -> Path;
         _ -> none
@@ -382,7 +470,7 @@ await_exit(Server, Target, Deadline, Start, Generation) ->
         _ ->
             maybe
                 {ok, Bound} ?= bind_exit_process(Generation),
-                await_live_exit(Server, Target, Deadline, Start, Bound, Tty)
+                await_live_exit(Server, Target, Until, Start, Bound, Tty)
             end
     end.
 
@@ -393,17 +481,18 @@ bind_exit_process(#{pid := Pid} = Generation) ->
     catch error:badarg -> {error, #{code => pane_generation_unavailable}}
     end.
 
-await_live_exit(Server, Target, Deadline, Start, Generation, Tty) ->
+await_live_exit(Server, Target, Until, Start, Generation, Tty) ->
     maybe
-        {ok, Owner, Operation} ?= tmux_pane_exit_owner:start(Server, Target, Deadline, Tty),
+        {ok, Owner, Operation} ?=
+            tmux_pane_exit_owner:start(Server, Target, Until, Until, Tty),
         try
             maybe
-                {ok, _, Bound} ?= exit_state(Server, Target),
+                {ok, _, Bound} ?= exit_state(Server, Target, Until),
                 ok ?= bind_exit_generation(Generation, Bound),
-                ok ?= tmux_pane_exit_owner:check(Owner),
+                ok ?= tmux_pane_exit_owner:check(Owner, exit_read_ms(Until)),
                 {ok, Action} ?= start_after_watch(Start, Operation),
-                Wait = tmux_operation:await(Operation, infinity),
-                finish_live_exit(Action, Wait, Server, Target, Generation, Owner)
+                Wait = await_published_exit(Operation, Server, Target, Until, Generation),
+                finish_live_exit(Action, Wait, Server, Target, Until, Generation, Owner)
             end
         after
             tmux_pane_exit_owner:release(Owner)
@@ -414,36 +503,77 @@ await_live_exit(Server, Target, Deadline, Start, Generation, Tty) ->
         {error, _} = Error -> Error
     end.
 
-finish_live_exit(inactive, {error, #{code := deadline}} = Error, _, _, _, _) -> Error;
-finish_live_exit(Action, Wait, Server, Target, Generation, Owner) ->
-    case finish_exit_wait(Wait, Server, Target, Generation, Owner) of
+%% From tmux 3.7 a pane whose process left unread output stays alive until its
+%% terminal closes, and the pin keeps the terminal open. A removed pane has no
+%% pane-died event either. Read the pane once its process or terminal has gone.
+await_published_exit(Operation, Server, Target, Until, Generation) ->
+    case tmux_operation:await(Operation, ?PROCESS_CHECK_MS) of
+        {error, #{code := await_timeout}} ->
+            case published_exit(Server, Target, Until, Generation) of
+                pending -> await_published_exit(Operation, Server, Target, Until, Generation);
+                Published -> Published
+            end;
+        Wait -> Wait
+    end.
+
+published_exit(Server, Target, Until, Generation) ->
+    case process_gone(Generation) orelse terminal_gone(Generation) of
+        true ->
+            maybe
+                {ok, State, Ended} ?= exit_state(Server, Target, Until),
+                ok ?= same_bound_exit_generation(Generation, Ended),
+                case State of
+                    {exited, _} -> {ok, published};
+                    awaiting_exit -> pending
+                end
+            else
+                %% Other commands fill the endpoint. The wait has time to read again.
+                {error, #{code := busy}} -> pending;
+                {error, _} = Error -> Error
+            end;
+        false -> pending
+    end.
+
+process_gone(#{pid := Pid, process_identity := Identity}) ->
+    case tmux_identity:check(Identity, binary_to_integer(Pid)) of
+        {error, #{code := stale_server}} -> true;
+        _ -> false
+    end.
+
+%% Linux removes the terminal's path when tmux closes its side. The pin keeps
+%% another terminal from taking the path.
+terminal_gone(#{tty := Tty}) -> file:read_link_info(Tty) =:= {error, enoent}.
+
+finish_live_exit(inactive, {error, #{code := deadline}} = Error, _, _, _, _, _) -> Error;
+finish_live_exit(Action, Wait, Server, Target, Until, Generation, Owner) ->
+    case finish_exit_wait(Wait, Server, Target, Until, Generation, Owner) of
         {ok, _} when Action =:= inactive ->
             {error, #{code => target_already_exited, outcome => not_started}};
         Result -> Result
     end.
 
-finish_exit_wait({ok, _} = Wait, Server, Target, Generation, Owner) ->
-    observe_exit_wait(Wait, Server, Target, Generation, Owner);
+finish_exit_wait({ok, _} = Wait, Server, Target, Until, Generation, Owner) ->
+    observe_exit_wait(Wait, Server, Target, Until, Generation, Owner);
 finish_exit_wait({error, #{code := deadline, cleanup := complete}} = Wait,
-                 Server, Target, Generation, Owner) ->
-    observe_exit_wait(Wait, Server, Target, Generation, Owner);
+                 Server, Target, Until, Generation, Owner) ->
+    observe_exit_wait(Wait, Server, Target, Until, Generation, Owner);
 finish_exit_wait({error, #{code := command_error, cleanup := complete,
                          stderr := <<"server exited unexpectedly\n">>}} = Wait,
-                 Server, Target, Generation, Owner) ->
-    observe_exit_wait(Wait, Server, Target, Generation, Owner);
-finish_exit_wait({error, _} = Error, _, _, _, _) -> Error.
+                 Server, Target, Until, Generation, Owner) ->
+    observe_exit_wait(Wait, Server, Target, Until, Generation, Owner);
+finish_exit_wait({error, _} = Error, _, _, _, _, _) -> Error.
 
-observe_exit_wait(Wait, Server, Target, Generation, Owner) ->
+observe_exit_wait(Wait, Server, Target, Until, Generation, Owner) ->
     maybe
-        {ok, State, Ended} ?= exit_state(Server, Target),
+        {ok, State, Ended} ?= exit_state(Server, Target, Until),
         ok ?= same_bound_exit_generation(Generation, Ended),
         {ok, Process} ?= exit_process_state(Generation),
-        ok ?= tmux_pane_exit_owner:check(Owner),
+        ok ?= tmux_pane_exit_owner:check(Owner, exit_read_ms(Until)),
         case {Wait, State, Process} of
             {{ok, _}, {exited, Outcome}, _} ->
                 maybe
-                    {ok, Result} ?= exit_result(Server, Target, Generation, Outcome),
-                    ok ?= tmux_pane_exit_owner:check(Owner),
+                    {ok, Result} ?= exit_result(Server, Target, Until, Generation, Outcome),
+                    ok ?= tmux_pane_exit_owner:check(Owner, exit_read_ms(Until)),
                     {ok, Result}
                 end;
             {{ok, _}, awaiting_exit, _} -> {error, #{code => exit_not_observed}};
@@ -481,16 +611,56 @@ unavailable_exit(Server, Detail) ->
         _ -> Error
     end.
 
-exit_result(Server, Target, Generation, Outcome) ->
+exit_result(Server, Target, Until, Generation, Outcome) ->
+    case read_exit_result(Server, Target, Until, Generation, Outcome) of
+        {ok, Result, #{dead := <<"0">>, pipe := <<"1">>}} ->
+            await_pipe(Server, Target, Until, Generation, Outcome, Result);
+        {ok, Result, _} -> {ok, Result};
+        {error, _} = Error -> Error
+    end.
+
+read_exit_result(Server, Target, Until, Generation, Outcome) ->
     maybe
-        {ok, Current} ?= get(Server, Target),
-        {ok, {exited, Outcome}, Ended} ?= exit_state(Server, Target),
+        {ok, Current} ?= tmux_observe:get(Server, pane, Target, #{deadline_ms => exit_read_ms(Until)}),
+        {ok, {exited, Outcome}, Ended} ?= exit_state(Server, Target, Until),
         ok ?= same_exit_generation(Generation, Ended),
-        {ok, #{exit => Outcome, pane => Current}}
+        case {tmux_model:get(dead, Current), Ended} of
+            %% tmux marked the pane dead between the two reads.
+            {false, #{dead := <<"1">>}} ->
+                read_exit_result(Server, Target, Until, Generation, Outcome);
+            _ -> {ok, #{exit => Outcome, pane => Current}, Ended}
+        end
     else
         {ok, _, _} -> {error, #{code => stale_pane}};
         {error, _} = Error -> Error
     end.
+
+%% tmux keeps an ended pane alive until it has written the output to the user's
+%% pipe. Removing the pane before that cuts what the pipe receives. The exit is
+%% known, so a read that fails does not fail the wait.
+await_pipe(Server, Target, Until, #{pipe_until := PipeUntil} = Generation, Outcome, Known) ->
+    Left = PipeUntil - erlang:monotonic_time(millisecond),
+    timer:sleep(max(0, min(?PROCESS_CHECK_MS, Left))),
+    Last = case exit_state(Server, Target, Until) of
+        {ok, {exited, _}, #{dead := <<"0">>, pipe := <<"1">>}} when Left > 0 -> pending;
+        {error, _} = Error -> Error;
+        _ -> read_exit_result(Server, Target, Until, Generation, Outcome)
+    end,
+    Again = case Last of
+        pending -> true;
+        %% A full or slow endpoint says nothing about the pane.
+        {error, #{code := Code}} ->
+            lists:member(Code, [busy, admission_expired, deadline, invalid_pane_state]);
+        _ -> false
+    end,
+    case Last of
+        {ok, Result, _} -> {ok, Result};
+        _ when Again, Left > 0 -> await_pipe(Server, Target, Until, Generation, Outcome, Known);
+        _ -> {ok, Known}
+    end.
+
+pipe_until(Until, none) -> Until;
+pipe_until(Until, _) -> Until - ?RUN_READ_MS.
 
 bind_exit_generation(#{pid := Pid, tty := Tty} = Expected,
                      #{pid := Pid, tty := Tty, dead := <<"0">>}) ->

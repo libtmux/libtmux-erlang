@@ -1,15 +1,18 @@
 -module(tmux_observe).
 -moduledoc false.
--export([get/3, created/3, snapshot/2, query/3, plan/2]).
+-export([get/3, get/4, created/3, snapshot/2, query/3, plan/2]).
 
 %% Each arbitrary text field uses reversible q: quoting and a checked ID.
 %% Remove only the generated final newline before decoding. Reads are not atomic.
 -spec get(tmux_server:t(), atom(), binary()) -> {ok, tmux_model:row()} | {error, map()}.
-get(Server, Entity, Id) ->
+get(Server, Entity, Id) -> get(Server, Entity, Id, #{}).
+
+-spec get(tmux_server:t(), atom(), binary(), map()) -> {ok, tmux_model:row()} | {error, map()}.
+get(Server, Entity, Id, Options) ->
     maybe
         {ok, Target} ?= tmux_target:selector(Entity, Id),
         {ok, Origin} ?= tmux_server:origin(Server),
-        {ok, State} ?= read_state(Server, #{}),
+        {ok, State} ?= read_state(Server, Options),
         {ok, Row, _} ?= read_row(Entity, Id, Target, State),
         {ok, Server} ?= tmux_server:from_origin(Origin),
         {ok, tmux_model:bind(Row, Origin, make_ref())}

@@ -51,7 +51,7 @@ Drive tmux from Erlang. Create [sessions][tmux-session],
 It needs:
 
 - [Erlang/OTP 29 and Rebar3](docs/installation.md#set-up-erlang-and-rebar3).
-- tmux 3.3a through 3.8 on Linux (including WSL).
+- tmux 3.3a through 3.8b on Linux (WSL is untested in CI).
 - `make` and a C11 compiler, to build the bundled helper.
 
 Add the core from [Hex](https://hex.pm/packages/libtmux_erlang) to your
@@ -417,9 +417,9 @@ socket.
 ## Support and status
 
 - **Status:** early. Any release may change the API.
-- **Platform:** Linux, including WSL. macOS and native Windows are not
+- **Platform:** Linux (WSL is untested in CI). macOS and native Windows are not
   advertised.
-- **tmux:** 3.3a through 3.8. Built-in options and hooks require a catalogued
+- **tmux:** 3.3a through 3.8b. Built-in options and hooks require a catalogued
   release.
 - **Erlang/OTP:** 29 only. The application refuses to start on another release.
   Rows are native records, which OTP 29 marks experimental.
@@ -462,7 +462,7 @@ Part of the [libtmux.org](https://libtmux.org/) family alongside Python
 [api-with-server]: https://libtmux.org/erlang/reference/tmux_server-with_server-2/
 [api-await]: https://libtmux.org/erlang/reference/tmux_operation-await-2/
 [api-wait-exit]: https://libtmux.org/erlang/reference/tmux_pane-wait_exit-2/
-[api-program-run]: https://libtmux-erlang.hexdocs.pm/tmux_program.html#run/3
+[api-program-run]: https://libtmux.org/erlang/reference/tmux_program-run-3/
 [api-explain]: https://libtmux.org/erlang/reference/tmux_query-explain-1/
 [api-pushdown]: https://libtmux.org/erlang/reference/tmux_query-pushdown-2/
 [api-sequence]: https://libtmux.org/erlang/reference/tmux_command-sequence-1/

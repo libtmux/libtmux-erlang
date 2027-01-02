@@ -79,7 +79,7 @@ start(Server, Command, Options) ->
     handle(tmux_server:submit(Server, Command, Options)).
 
 -doc false.
--spec start_before(tmux_server:t(), tmux_command:t(), tmux_server:command_options(), integer()) ->
+-spec start_before(tmux_server:t(), tmux_command:t(), map(), integer()) ->
     {ok, t()} | {error, failure()}.
 start_before(Server, Command, Options, Deadline) ->
     handle(tmux_server:submit_before(Server, Command, Options, Deadline)).
@@ -105,8 +105,8 @@ timeout abandons this wait without cancelling the operation.
 await_started(Operation, Timeout) -> request(Operation, started, Timeout).
 
 -doc false.
--spec client_pid(t(), 0..900) -> {ok, pos_integer()} | {error, map()}.
-client_pid(Operation, Timeout) when is_integer(Timeout, 0, 900) ->
+-spec client_pid(t(), 0..600000) -> {ok, pos_integer()} | {error, map()}.
+client_pid(Operation, Timeout) when is_integer(Timeout, 0, 600000) ->
     request(Operation, client_pid, Timeout);
 client_pid(_, _) -> {error, #{code => invalid_operation}}.
 

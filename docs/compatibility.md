@@ -3,8 +3,8 @@
 Get the released core on [Hex](https://hex.pm/packages/libtmux_erlang) and
 its API documentation on [HexDocs](https://libtmux-erlang.hexdocs.pm/readme.html).
 
-- **tmux:** Supports 3.3a through 3.8 on Linux x86_64 and arm64. The table
-  below lists the routine CI tests.
+- **tmux:** Supports 3.3a through 3.8b on Linux x86_64 and arm64 (WSL is
+  untested in CI). The table below lists the routine CI tests.
 - **Erlang/OTP:** 29 only. The application refuses to start on another release,
   and older-OTP branches are not maintained.
 - **Native records:** experimental in OTP 29. Do not persist their internals or
@@ -17,10 +17,10 @@ its API documentation on [HexDocs](https://libtmux-erlang.hexdocs.pm/readme.html
 | Ubuntu 24.04 x86_64 | 3.3a, 3.8 |
 | Ubuntu 24.04 arm64 | 3.3a, 3.8 |
 
-- CI uses only the latest stable Erlang/OTP and tests the oldest and newest
-  tmux. 3.3a is the oldest release in this port's native qualification. The
-  endpoint refuses earlier clients and daemons. Releases between the tested
-  endpoints stay supported.
+- CI uses only the latest stable Erlang/OTP and tests tmux 3.3a and 3.8. 3.3a
+  is the oldest release in this port's native qualification. The endpoint
+  refuses earlier clients and daemons. The other releases in the range stay
+  supported.
 - Earlier intermediate-version results keep their recorded scope.
 - Read the [workflow](../.github/workflows/ci.yml) jobs at the commit you will
   use. A minimum-version check does not prove support on every newer release.
@@ -39,15 +39,24 @@ which mechanism `tmux_pane:wait_exit/2` will use on that daemon.
 {ok, Version} = tmux_server:version(Server),
 {ok, #{minimum := <<"3.8">>, supported := NativeEvents,
        handling := fallback}} =
-    tmux_capability:decision(Version, pane_exit_events),
+    tmux_capability:decision(Version, pane_exit_event),
 ```
 
 `NativeEvents` is `true` on tmux 3.8. On older supported daemons, the wait
 uses a supervised hook. The caller uses the same wait function in both cases.
 
 The [capability manifest](../capabilities.json) lists each gate's minimum,
-APIs, commands, and refusal or fallback behavior. The endpoint caches its
-observed version. Commands recheck endpoint identity before dispatch.
+APIs, commands, and refusal or fallback behavior. `program-argv` sits at the
+3.3a floor, so `tmux_server:open/1` refuses older daemons with
+`unsupported_tmux_version` before the launch APIs run, while
+`tmux_capability:require/2` returns `t:tmux_capability:refusal/0`. The endpoint
+caches its observed version. Commands recheck endpoint identity before dispatch.
+
+From tmux 3.7 a slow server can cut the reply to that check short. The library
+then checks once more. If that reply is cut too, the command returns
+`invalid_server_identity` or `invalid_tmux_version` with `submitted => false`,
+and the endpoint stays open. A complete reply from another server returns
+`stale_server` and ends the endpoint.
 
 Configured `command-alias` entries keep tmux's native behavior, including
 overrides of full command names. Identity discovery and preflight use native

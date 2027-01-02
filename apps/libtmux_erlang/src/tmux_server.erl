@@ -156,7 +156,7 @@ that signal, wait on or lock a wait-for channel; submit them with `command/3`.
          snapshot/1, snapshot/2, observation_context/1, start_owned/1, stop_owned/1]).
 -export([with_server/2, with_owned/2]).
 -export([submit/3, submit_before/4, start_link/3, init/1, handle_call/3, handle_cast/2,
-         handle_info/2, format_status/1, send_request/2, open_observed/3]).
+         handle_info/2, format_status/1, send_request/2, open_observed/3, detached_target/1]).
 -export([watch_closing/1, watch_closing/2, unwatch_closing/2]).
 -export_type([t/0]).
 -export_type([open_options/0, command_options/0, capture_options/0, hydration/0, state/0]).
@@ -497,6 +497,11 @@ snapshot(Server, Options) -> tmux_observe:snapshot(Server, Options).
 -spec observation_context(t()) -> {ok, map()} | {error, map()}.
 observation_context(Server) -> server_request(Server, observation_context, 900).
 
+-doc false.
+-spec detached_target(t()) ->
+    {ok, binary(), binary(), pos_integer(), tmux_identity:t()} | {error, map()}.
+detached_target(Server) -> server_request(Server, detached_target, 900).
+
 -doc """
 Explicitly read current fields from this server and register the new value.
 For sessions, physical windows and panes, the read uses the stable ID and
@@ -543,7 +548,7 @@ from_origin(Origin) ->
 -doc false.
 -spec submit(t(), tmux_command:t(), map()) ->
     {ok, {pid(), reference(), reference()}} | {error, map()}.
-submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms()).
+submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms(), false).
 
 -doc false.
 -spec submit_before(t(), tmux_command:t(), map(), integer()) ->
@@ -552,21 +557,22 @@ submit_before(Server, Command, Options, Deadline) when is_map(Options), is_integ
     Started = now_ms(),
     case Deadline - Started of
         Remaining when Remaining > 0 ->
-            submit(Server, Command, Options#{deadline_ms => Remaining}, Started);
+            submit(Server, Command, Options#{deadline_ms => Remaining}, Started, true);
         _ -> before_send(#{code => deadline})
     end;
 submit_before(_, _, _, _) -> {error, #{code => invalid_operation_options}}.
 
-submit({server, Pid, Generation, Admission}, Command, Options, Started) ->
+submit({server, Pid, Generation, Admission}, Command, Options, Started, AllowDiscard) ->
     maybe
-        {ok, Spec} ?= submission(Command, Options, Started),
+        {ok, Spec} ?= submission(Command, Options, Started, AllowDiscard),
         Bytes = maps:get(bytes, Spec),
         {ok, Lease} ?= tmux_admission:reserve(Admission, self(), Bytes, maps:get(deadline, Spec)),
-        Packed = {maps:get(command, Spec), Options#{stdin => maps:get(stdin, Spec)}, Started},
+        Packed = {maps:get(command, Spec), Options#{stdin => maps:get(stdin, Spec)},
+                  Started, AllowDiscard},
         ok ?= tmux_admission:deliver(Admission, Lease, Bytes, Packed),
         {ok, {Pid, Generation, Lease}}
     end;
-submit(_, _, _, _) -> {error, #{code => invalid_server}}.
+submit(_, _, _, _, _) -> {error, #{code => invalid_server}}.
 
 server_request({server, Pid, Generation, _}, Kind, Timeout) ->
     Tag = make_ref(),
@@ -660,6 +666,11 @@ handle_call({Generation, observation_context, _}, _,
         endpoint => maps:with([socket_path], Config),
         server_instance => maps:get(identity, Config),
         tmux_version => maps:get(version, Config)}}, State};
+handle_call({Generation, detached_target, _}, _,
+            #{generation := Generation, phase := open, valid := true, config := Config} = State) ->
+    #{executable := Executable, socket_path := Socket,
+      server_pid := Pid, identity := Identity} = Config,
+    {reply, {ok, Executable, Socket, Pid, Identity}, State};
 handle_call({Generation, {watch_closing, Watch}, _}, {Pid, _},
             #{generation := Generation, phase := open, valid := true} = State)
   when is_reference(Watch), node(Pid) =:= node() ->
@@ -682,7 +693,8 @@ handle_call({Generation, {unwatch_closing, Watch}, _}, {Pid, _},
         Error -> {reply, Error, State}
     end;
 handle_call({Generation, Kind, _}, _, #{generation := Generation} = State)
-  when Kind =:= origin; Kind =:= version; Kind =:= observation_context; Kind =:= kill_command ->
+  when Kind =:= origin; Kind =:= version; Kind =:= observation_context;
+       Kind =:= detached_target; Kind =:= kill_command ->
     {reply, {error, #{code => stale_reference}}, State};
 handle_call({Generation, Kind, _}, _, #{generation := Generation, phase := closed} = State)
   when Kind =:= close; Kind =:= retired ->
@@ -781,14 +793,16 @@ endpoint_options(#{socket_path := <<$/, _/binary>> = Socket} = Options)
     end;
 endpoint_options(_) -> {error, #{code => invalid_endpoint}}.
 
-submission(Command, Options, Started) when is_map(Options), is_integer(Started) ->
+submission(Command, Options, Started, AllowDiscard) when is_map(Options), is_integer(Started) ->
     Defaults = #{deadline_ms => 2500, max_stdout => 1048576, max_stderr => 65536,
                  stdin => <<>>, identity => observed},
     #{deadline_ms := Timeout, max_stdout := Out, max_stderr := Err,
       stdin := Input, identity := Identity} = maps:merge(Defaults, Options),
     Valid = maps:without(maps:keys(Defaults), Options) =:= #{} andalso
-            is_integer(Timeout, 1, 600000) andalso is_integer(Out, 0, 1048576) andalso
-            is_integer(Err, 0, 65536) andalso is_binary(Input) andalso byte_size(Input) =< 262144,
+            is_integer(Timeout, 1, 600000) andalso
+            valid_output_limit(Out, 1048576, AllowDiscard) andalso
+            valid_output_limit(Err, 65536, AllowDiscard) andalso
+            is_binary(Input) andalso byte_size(Input) =< 262144,
     case {Valid, Identity} of
         {false, _} -> {error, #{code => invalid_operation_options}};
         {_, same_connection} -> {error, #{code => unsupported_identity_guarantee}};
@@ -801,13 +815,19 @@ submission(Command, Options, Started) when is_map(Options), is_integer(Started) 
                     true -> {ok, #{command => Validated, args => Args,
                                   stdin => compact(Input), bytes => Bytes,
                                   max_stdout => Out, max_stderr => Err, deadline => Started + Timeout,
-                                  cost => 32768 + 2 * (Out + Err)}};
+                                  cost => 32768 + 2 * (reserved_bytes(Out) + reserved_bytes(Err))}};
                     false -> {error, #{code => command_limit}}
                 end
             end;
         _ -> {error, #{code => unsupported_identity_guarantee}}
     end;
-submission(_, _, _) -> {error, #{code => invalid_operation_options}}.
+submission(_, _, _, _) -> {error, #{code => invalid_operation_options}}.
+
+valid_output_limit(discard, _, true) -> true;
+valid_output_limit(Value, Max, _) -> is_integer(Value, 0, Max).
+
+reserved_bytes(discard) -> 0;
+reserved_bytes(Value) -> Value.
 
 endpoint_args(Config, Args) -> [<<"-u">>, <<"-N">>, <<"-S">>, maps:get(socket_path, Config) | Args].
 probe_args() -> [<<"list-commands">>, <<"-F">>, <<"#{pid}\t#{version}">>, <<"list-sessions">>].
@@ -867,10 +887,10 @@ new_operation(Owner, Deadline) ->
       started_us => erlang:monotonic_time(microsecond),
       stage => pending, spec => none, deadline => Deadline, timer => none,
       handle => none, cost => 0, cancel => none, result => none,
-      retired => false, waiters => #{}}.
+      reprobed => false, retired => false, waiters => #{}}.
 
-admit(Id, Owner, {Command, Options, Started}, State) ->
-    case submission(Command, Options, Started) of
+admit(Id, Owner, {Command, Options, Started, AllowDiscard}, State) ->
+    case submission(Command, Options, Started, AllowDiscard) of
         {ok, Spec} ->
             Origin = maps:get(origin, State),
             case tmux_command:provenance(maps:get(command, Spec)) of
@@ -1081,8 +1101,14 @@ transport_result(Id, _, retired, {_, #{cleanup := complete}}, State) ->
     Op = operation(Id, State),
     {Tag, Detail} = maps:get(result, Op),
     finish(Id, {Tag, Detail#{cleanup => complete}}, State);
-transport_result(Id, Stage, result, {Tag, #{cleanup := complete} = Detail}, State) ->
+transport_result(Id, Stage, result, {Tag, #{cleanup := complete} = Reply}, State) ->
     Op = operation(Id, State),
+    %% The client has the operation's deadline as its own limit and can reach it
+    %% before the operation's timer.
+    Detail = case Reply of
+        #{code := timeout} -> Reply#{code := deadline};
+        _ -> Reply
+    end,
     ok = tmux_transport:close_async(maps:get(handle, Op)),
     Next = put_operation(Id, Op#{handle => none}, State),
     case {Stage, maps:get(cancel, Op), Tag} of
@@ -1113,13 +1139,26 @@ transport_result(Id, _, _, _, State) ->
                      cleanup => incomplete}, State).
 
 validate_observation(Id, Bytes, #{config := Config} = State) ->
+    #{reprobed := Reprobed, spec := Spec} = Op = operation(Id, State),
     Checked = maybe
         {ok, Pid, _} ?= parse_probe(Bytes),
         tmux_identity:check(maps:get(identity, Config), Pid)
     end,
-    case Checked of
-        ok -> start_stage(Id, command, maps:get(args, maps:get(spec, operation(Id, State))), State);
-        {error, Error} -> finish(Id, before_send(Error), invalidate(State))
+    case {Checked, short_probe(Bytes)} of
+        {ok, _} -> start_stage(Id, command, maps:get(args, Spec), State);
+        {_, true} when not Reprobed ->
+            preflight(Id, put_operation(Id, Op#{reprobed := true}, State));
+        {{error, Error}, true} -> finish(Id, before_send(Error), State);
+        {{error, Error}, false} -> finish(Id, before_send(Error), invalidate(State))
+    end.
+
+%% From tmux 3.7 a daemon that needs over 100 ms for a format stops there, exits
+%% 0 and leaves the rest out. Such a reply does not show another daemon.
+short_probe(Bytes) ->
+    case binary:split(string:trim(Bytes, trailing, "\n"), <<"\t">>, [global]) of
+        [<<>>] -> true;
+        [_, <<>>] -> true;
+        _ -> false
     end.
 
 cancel_operation(Id, Cause, State) ->
@@ -1260,8 +1299,10 @@ begin_close(State) ->
         _ -> ok
     end,
     Next = expire_leases(Closing#{phase => closing}),
+    %% Each cancelled operation can push a retired one out of the retained results.
+    Active = [Id || Id := #{retired := false} <- maps:get(operations, Next)],
     Cancelled = lists:foldl(fun(Id, Acc) -> cancel_operation(Id, server_closed, Acc) end,
-                            Next, maps:keys(maps:get(operations, Next))),
+                            Next, Active),
     case maps:get(close_timer, Cancelled) of
         none -> Cancelled#{close_timer => erlang:start_timer(900, self(), close)};
         _ -> Cancelled
