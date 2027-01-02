@@ -374,7 +374,8 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
     Metadata = <<"#{pane_id}\t#{pid}\t#{pane_tty}\t#{pane_dead}\t",
         "#{pane_output_generation}\t#{pane_dead_status}\t#{pane_dead_signal}\t#{", Option/binary, "}\t",
         "#{history_size}\t#{history_limit}\t#{history_added}\t#{history_collected}\t#{history_generation}">>,
-    MissingReport = <<"#{&&:#{==:#{pane_tty},", Tty/binary, "},#{==:#{", Option/binary, "},}}">>,
+    MissingReport = <<"#{&&:#{==:#{pane_id},", Id/binary, "},"
+        "#{&&:#{==:#{pane_tty},", Tty/binary, "},#{==:#{", Option/binary, "},}}}">>,
     maybe
         {ok, Wait} ?= tmux_command:wait_for(Channel, wait),
         {ok, WaitAction} ?= tmux_command:to_config(Wait),
@@ -392,9 +393,10 @@ finish(#{server := Server, pane := Pane, daemon := Daemon, tty := Tty}, {Holder,
         {ok, Emptied} ?= tmux_command:raw(<<"display-message">>, [<<"-I">>, <<"-t">>, Id]),
         {ok, Command} ?= tmux_command:sequence([Report, Read, Pending, Display, Emptied]),
         Capture = fun(Within) ->
+            LimitBytes = Limit + 4 * PendingLimit + 256,
             maybe
-                {ok, Output} ?= capture_output(submit(Server, Command, Within, Limit + 4 * PendingLimit + 256)),
-                ok ?= check_emptied(Output, Server, Emptied, Within),
+                {ok, Output} ?= capture_output(submit(Server, Command, Within, LimitBytes), Id),
+                ok ?= check_emptied(Output, Server, Emptied, Id, Within),
                 ok ?= held_terminal(Identity, Holder),
                 capture_result(Output, {Id, Daemon, Tty}, Outcome, Limit, PendingLimit)
             end
@@ -436,18 +438,24 @@ held_terminal(Identity, Pid) ->
     end.
 
 %% The sequence ends with the check for an emptied pane, so it succeeds for one.
-capture_output({ok, _}) -> {error, #{code => program_generation_changed}};
+capture_output({ok, _}, _) -> {error, #{code => program_generation_changed}};
 capture_output({error, #{code := command_error, stderr := <<"pane is not empty\n">>,
-                         stdout := Output}}) -> {ok, {complete, Output}};
-capture_output({error, #{code := output_limit, stream := stdout, stdout := Prefix}}) ->
+                         stdout := Output}}, _) -> {ok, {complete, Output}};
+capture_output({error, #{code := command_error, stderr := Stderr} = Error}, Id) ->
+    Missing = <<"can't find pane: ", Id/binary, "\n">>,
+    case Stderr of
+        Missing -> {error, #{code => target_gone}};
+        _ -> {error, maps:remove(stdout, Error)}
+    end;
+capture_output({error, #{code := output_limit, stream := stdout, stdout := Prefix}}, _) ->
     {ok, {limited, Prefix}};
-capture_output({error, Error}) -> {error, maps:remove(stdout, Error)}.
+capture_output({error, Error}, _) -> {error, maps:remove(stdout, Error)}.
 
 %% A screen over the byte limit ends the client before the check.
-check_emptied({complete, _}, _, _, _) -> ok;
-check_emptied({limited, _}, Server, Emptied, Config) ->
+check_emptied({complete, _}, _, _, _, _) -> ok;
+check_emptied({limited, _}, Server, Emptied, Id, Config) ->
     maybe
-        {ok, _} ?= capture_output(submit(Server, Emptied, Config, 64)),
+        {ok, _} ?= capture_output(submit(Server, Emptied, Config, 64), Id),
         ok
     end.
 

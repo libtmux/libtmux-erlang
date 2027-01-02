@@ -145,8 +145,9 @@ signal_on_exit(#{native := true, operation := Operation, ready_by := ReadyBy} = 
 signal_on_exit(#{server := Server, target := Target, channel := Channel,
                  hook := Hook, operation := Operation}) ->
     Signal = <<"wait-for -S ", Channel/binary>>,
-    Ready = <<"#{&&:#{pane_dead},",
-              "#{||:#{!=:#{pane_dead_status},},#{!=:#{pane_dead_signal},}}}">>,
+    Ready = <<"#{&&:#{==:#{pane_id},", Target/binary, "},"
+              "#{&&:#{pane_dead},"
+              "#{||:#{!=:#{pane_dead_status},},#{!=:#{pane_dead_signal},}}}}">>,
     maybe
         {ok, Set} ?= tmux_command:raw(<<"set-hook">>,
             [<<"-p">>, <<"-t">>, Target, <<"--">>, Hook, Signal]),
