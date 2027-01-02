@@ -150,7 +150,7 @@ inherited variables, start the program through `/usr/bin/env`, for example
 | Option | Default | Limit |
 | --- | --- | --- |
 | `cwd` | Current working directory | Absolute existing directory |
-| `env` | No overrides | Up to 256 entries, `< 32,768` bytes each |
+| `env` | No overrides | Up to 256 entries, `byte_size(Key) + byte_size(Value) < 32,768` per entry |
 | `width` and `height` | 80 columns and 24 rows | `1..65535` each |
 | `history_lines` | 1,000 lines | `0..65535` |
 | `max_bytes` | 131,072 rendered bytes | `1..262144` |
@@ -169,9 +169,7 @@ The version probe, server start, admission, terminal hold, exit-wait
 registration and pane reads each share the time `deadline_ms` has left. Control
 calls (`send_text/2`, `stop/1`, `release/1`) keep a 900 ms request bound, and
 automatic resource cleanup keeps a 950 ms timer beneath the supervisor's
-1,000 ms shutdown limit. On tmux 3.5 to 3.7c, caller-initiated cancellation or
-reaching `deadline_ms` beside a slow printing user `run-shell` hook can still
-end the tmux server (fixed in tmux 3.8).
+1,000 ms shutdown limit.
 
 Eight slots per Erlang node cover active runs, completed results and native
 cleanup awaiting confirmation. Completed results expire after 60 seconds.
@@ -209,10 +207,10 @@ See `t:tmux_program:error_code/0` and `t:tmux_program:error_detail/0`.
 | Code | Meaning | Next step |
 | --- | --- | --- |
 | `invalid_program_launch` | `TmuxPath` or `Argv` is not an absolute binary path (`path` is `[tmux]` or `[argv]`). | Pass absolute binary paths. |
-| `invalid_program_options` | Unknown key, non-map options or out-of-range value (`path` is `[]`, `[width, height, history_lines]`, or the field name). | Fix the option at `path`. |
+| `invalid_program_options` | Unknown key, non-map options or out-of-range value (`path` is `[]`, `[width, height, history_lines]`, or `[field_name]`). | Fix the option at `path`. |
 | `invalid_program_directory` | `cwd` is missing, relative or not a directory (`path` is `[cwd]`). | Pass an existing directory. |
-| `invalid_option` | Width, height or option encoding rejected by `tmux_args`. | Fix the option at `path`. |
-| `invalid_environment` | Environment key is empty, has `=` or NUL, value has NUL, or `byte_size(Key) + byte_size(Value) >= 32768` (`path` is `[env]`). | Fix the `env` entry. |
+| `invalid_option` | Width, height, `env` count (`> 256`), non-map `env`, or option encoding rejected by `tmux_args`. | Fix the option at `path`. |
+| `invalid_environment` | Non-binary key/value, empty key, `=` or NUL in key, NUL in value, or `byte_size(Key) + byte_size(Value) >= 32768` (`path` is `[env]`). | Fix the `env` entry. |
 | `invalid_program` | Bad handle or invalid call arguments. | Pass the handle from `start/3`. |
 | `invalid_text` | `send_text/2` received a non-binary value. | Pass a binary. |
 | `command_limit` | Input exceeds 2,000 bytes or rendered command exceeds tmux's limit. | Shorten input or argv. |
