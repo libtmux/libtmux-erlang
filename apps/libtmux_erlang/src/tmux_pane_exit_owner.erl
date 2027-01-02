@@ -147,7 +147,7 @@ signal_on_exit(#{native := true, operation := Operation, ready_by := ReadyBy} = 
     end;
 %% Register and check together so a published exit cannot fall between them.
 signal_on_exit(#{server := Server, target := Target, channel := Channel,
-                 hook := Hook, operation := Operation, ready_by := ReadyBy}) ->
+                 hook := Hook, operation := Operation} = State) ->
     Signal = <<"wait-for -S ", Channel/binary>>,
     Ready = <<"#{&&:#{==:#{pane_id},", Target/binary, "},"
               "#{&&:#{pane_dead},"
@@ -158,20 +158,25 @@ signal_on_exit(#{server := Server, target := Target, channel := Channel,
         {ok, Check} ?= tmux_command:raw(<<"if-shell">>,
             [<<"-F">>, <<"-t">>, Target, <<"--">>, Ready, Signal]),
         {ok, Mark} ?= mark_array(Server, Target),
-        %% Keep pre-3.8 hook registration bounded so a caller exit retires it promptly.
-        HookBy = min(ReadyBy, erlang:monotonic_time(millisecond) + 900),
-        {ok, _} ?= register_hook(Server, Mark, [Set, Check], HookBy),
+        {ok, _} ?= register_hook(Server, Mark, [Set, Check], State),
         {ok, Operation}
     end.
 
 %% A failing after-set-option hook of the user fails the client, although tmux
 %% has set the mark. Register again without it.
-register_hook(Server, Mark, Hook, Until) ->
+%% Use start_before + await_step so slow hooks stay alive up to ReadyBy without
+%% killing the client on tmux 3.5-3.7c, while a dead caller still retires it.
+register_hook(Server, Mark, Hook, #{ready_by := ReadyBy} = State) ->
     maybe
         {ok, Sequence} ?= tmux_command:sequence(Mark ++ Hook),
-        case tmux_target:submit(Server, Sequence, #{deadline_ms => max(1, time_left(Until))}) of
+        {ok, Op} ?= tmux_operation:start_before(Server, Sequence, ?WAIT_LIMITS, ReadyBy),
+        case await_step(fun(Time) -> tmux_operation:await(Op, Time) end, State) of
             {error, #{code := command_error}} when Mark =/= [] ->
-                register_hook(Server, [], Hook, Until);
+                register_hook(Server, [], Hook, State);
+            caller_down ->
+                _ = tmux_operation:cancel(Op),
+                _ = tmux_operation:await(Op, 900),
+                caller_down;
             Result -> Result
         end
     end.
@@ -192,20 +197,41 @@ mark_array(Server, Target) ->
     end.
 
 %% Remove the array with the last entry besides the mark, in one tmux command,
-%% so that a hook added meanwhile stays.
+%% so that a hook added meanwhile stays. Run in a detached process with a daemon
+%% PID guard and stop waiting after 900 ms without killing the tmux client: on
+%% tmux 3.5-3.7c killing a set-hook client while a printing after-set-hook runs
+%% ends the user's server.
 remove_hook(#{server := Server, target := Target, hook := Hook}) ->
     OnlyMark = <<"#{==:#{pane-died},", ?ARRAY_MARK/binary, "}">>,
     Unset = fun(Name) ->
         tmux_command:raw(<<"set-hook">>, [<<"-p">>, <<"-u">>, <<"-t">>, Target, <<"--">>, Name])
     end,
     maybe
+        {ok, Executable, Socket, Pid, Identity} ?= tmux_server:detached_target(Server),
         {ok, Entry} ?= Unset(Hook),
         {ok, Array} ?= Unset(<<"pane-died">>),
         {ok, Action} ?= tmux_command:to_config(Array),
         {ok, Remove} ?= tmux_command:raw(<<"if-shell">>,
             [<<"-F">>, <<"-t">>, Target, <<"--">>, OnlyMark, Action]),
-        {ok, Sequence} ?= tmux_command:sequence([Entry, Remove]),
-        tmux_target:submit(Server, Sequence, #{deadline_ms => 900})
+        {ok, Body} ?= tmux_command:to_config([Entry, Remove]),
+        SameDaemon = <<"#{==:#{pid},", (integer_to_binary(Pid))/binary, "}">>,
+        {ok, Guarded} ?= tmux_command:raw(<<"if-shell">>,
+            [<<"-F">>, <<"--">>, SameDaemon, Body]),
+        Args = [<<"-u">>, <<"-N">>, <<"-S">>, Socket | tmux_command:argv(Guarded)],
+        Self = self(),
+        Ref = make_ref(),
+        spawn(fun() ->
+            Result = case tmux_identity:check(Identity, Pid) of
+                ok -> tmux_transport:run(Executable, Args,
+                    #{timeout_ms => 600000, max_stdout => 4096, max_stderr => 4096});
+                Error -> Error
+            end,
+            Self ! {Ref, Result}
+        end),
+        receive
+            {Ref, _} -> ok
+        after 900 -> ok
+        end
     end.
 
 %% The native listing proves this exact client registered, rather than merely exec'd.

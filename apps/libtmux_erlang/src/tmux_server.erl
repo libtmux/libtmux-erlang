@@ -156,7 +156,7 @@ that signal, wait on or lock a wait-for channel; submit them with `command/3`.
          snapshot/1, snapshot/2, observation_context/1, start_owned/1, stop_owned/1]).
 -export([with_server/2, with_owned/2]).
 -export([submit/3, submit_before/4, start_link/3, init/1, handle_call/3, handle_cast/2,
-         handle_info/2, format_status/1, send_request/2, open_observed/3]).
+         handle_info/2, format_status/1, send_request/2, open_observed/3, detached_target/1]).
 -export([watch_closing/1, watch_closing/2, unwatch_closing/2]).
 -export_type([t/0]).
 -export_type([open_options/0, command_options/0, capture_options/0, hydration/0, state/0]).
@@ -497,6 +497,11 @@ snapshot(Server, Options) -> tmux_observe:snapshot(Server, Options).
 -spec observation_context(t()) -> {ok, map()} | {error, map()}.
 observation_context(Server) -> server_request(Server, observation_context, 900).
 
+-doc false.
+-spec detached_target(t()) ->
+    {ok, binary(), binary(), pos_integer(), tmux_identity:t()} | {error, map()}.
+detached_target(Server) -> server_request(Server, detached_target, 900).
+
 -doc """
 Explicitly read current fields from this server and register the new value.
 For sessions, physical windows and panes, the read uses the stable ID and
@@ -660,6 +665,11 @@ handle_call({Generation, observation_context, _}, _,
         endpoint => maps:with([socket_path], Config),
         server_instance => maps:get(identity, Config),
         tmux_version => maps:get(version, Config)}}, State};
+handle_call({Generation, detached_target, _}, _,
+            #{generation := Generation, phase := open, valid := true, config := Config} = State) ->
+    #{executable := Executable, socket_path := Socket,
+      server_pid := Pid, identity := Identity} = Config,
+    {reply, {ok, Executable, Socket, Pid, Identity}, State};
 handle_call({Generation, {watch_closing, Watch}, _}, {Pid, _},
             #{generation := Generation, phase := open, valid := true} = State)
   when is_reference(Watch), node(Pid) =:= node() ->
@@ -682,7 +692,8 @@ handle_call({Generation, {unwatch_closing, Watch}, _}, {Pid, _},
         Error -> {reply, Error, State}
     end;
 handle_call({Generation, Kind, _}, _, #{generation := Generation} = State)
-  when Kind =:= origin; Kind =:= version; Kind =:= observation_context; Kind =:= kill_command ->
+  when Kind =:= origin; Kind =:= version; Kind =:= observation_context;
+       Kind =:= detached_target; Kind =:= kill_command ->
     {reply, {error, #{code => stale_reference}}, State};
 handle_call({Generation, Kind, _}, _, #{generation := Generation, phase := closed} = State)
   when Kind =:= close; Kind =:= retired ->

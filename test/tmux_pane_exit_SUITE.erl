@@ -17,7 +17,8 @@
          replacement_daemon/1, native_wait_registered_without_hooks/1,
          registry_selects_wait_mechanism/1,
          client_daemon_mismatch/1, client_readiness_keeps_endpoint_responsive/1,
-         late_readiness_preserves_result/1, late_readiness_tolerates_eviction/1]).
+         late_readiness_preserves_result/1, late_readiness_tolerates_eviction/1,
+         slow_hook_survives/1]).
 
 %% Outer: a pane's exit status and signal exist only on an owned native server.
 all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
@@ -33,7 +34,8 @@ all() -> [exit_status, waits_for_a_running_pane, killed_by_signal,
           busy_exit_read, cancelled_wait, replacement_daemon, native_wait_registered_without_hooks,
           registry_selects_wait_mechanism,
           client_daemon_mismatch, client_readiness_keeps_endpoint_responsive,
-          late_readiness_preserves_result, late_readiness_tolerates_eviction].
+          late_readiness_preserves_result, late_readiness_tolerates_eviction,
+          slow_hook_survives].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(libtmux_erlang),
@@ -1348,3 +1350,67 @@ with_window(Config, Retain, Options, Fun) ->
             _ = Session,
             Fun(Server, Window, Fixture)
         end).
+
+%% On tmux 3.5-3.7c, killing a client while a user's run-shell hook prints or
+%% exits nonzero ends the whole server. Neither register_hook nor remove_hook
+%% may kill its client when a slow hook runs inside a generous deadline.
+slow_hook_survives(Config) ->
+    Executable = proplists:get_value(executable, Config),
+    {ok, #{exit_status := 0, stdout := Raw}} =
+        tmux_transport:run(Executable, [<<"-V">>], #{timeout_ms => 900, max_stdout => 64}),
+    {ok, Version} = tmux_version:parse(Raw),
+    case {tmux_version:at_least(Version, {3, 5}),
+          tmux_capability:decision(Version, pane_exit_event)} of
+        {false, _} ->
+            {skip, "tmux below 3.5 is not affected by the killed-client hook crash"};
+        {_, {ok, #{supported := true}}} ->
+            {skip, "native wait-for -E does not run set-option or set-hook"};
+        {true, {ok, #{supported := false}}} ->
+            Cases = [{<<"after-set-option">>, <<"run-shell 'sleep 2; echo saved'">>},
+                     {<<"after-set-option">>, <<"run-shell 'sleep 2; exit 1'">>},
+                     {<<"after-set-hook">>, <<"run-shell 'sleep 2; echo saved'">>},
+                     {<<"after-set-hook">>, <<"run-shell 'sleep 2; exit 1'">>}],
+            lists:foreach(fun({Hook, Action}) ->
+                slow_hook_case(Executable, Hook, Action)
+            end, Cases)
+    end.
+
+slow_hook_case(Executable, Hook, Action) ->
+    {ok, Fixture} = tmux_test_fixture:start(Executable),
+    try
+        #{socket := Socket} = tmux_test_fixture:info(Fixture),
+        {ok, #{exit_status := 0}} = tmux_test_fixture:command(Fixture,
+            [<<"new-session">>, <<"-d">>, <<"-s">>, <<"keep">>, <<"--">>, <<"/bin/cat">>]),
+        {ok, #{exit_status := 0}} = tmux_test_fixture:command(Fixture,
+            [<<"new-session">>, <<"-d">>, <<"-s">>, <<"exit">>, <<"--">>,
+             <<"/bin/sh">>, <<"-c">>, <<"IFS= read -r _; exit 7">>]),
+        {ok, #{exit_status := 0}} = tmux_test_fixture:command(Fixture,
+            [<<"set-option">>, <<"-t">>, <<"exit:0">>, <<"-w">>, <<"remain-on-exit">>, <<"on">>]),
+        {ok, SetStatus} = tmux_test_fixture:command(Fixture,
+            [<<"set-hook">>, <<"-g">>, Hook, Action]),
+        %% Setting after-set-hook to exit 1 can make tmux return 1 on the setup call.
+        true = lists:member(maps:get(exit_status, SetStatus), [0, 1]),
+        {ok, Server} = tmux_server:open(#{socket_path => Socket, executable => Executable}),
+        try
+            {ok, Snap} = tmux_server:snapshot(Server),
+            [Pane] = [P || P <- tmux_snapshot:panes(Snap),
+                           tmux_model:get(current_command, P) =:= <<"sh">>],
+            End = fun() -> {ok, _} = tmux_pane:send_text(Pane, <<"\n">>), ok end,
+            Wait = tmux_pane:wait_exit(Pane, #{deadline_ms => 10000}, End),
+            case {Hook, Action} of
+                {<<"after-set-hook">>, <<"run-shell 'sleep 2; exit 1'">>} ->
+                    {error, #{code := command_error}} = Wait;
+                _ ->
+                    {ok, #{exit := {status, 7}}} = Wait
+            end
+        after
+            ok = tmux_server:close(Server)
+        end,
+        %% Wait past the 2 s hook so any killed-client server crash surfaces.
+        timer:sleep(2500),
+        {Hook, Action, {ok, #{exit_status := 0}}} =
+            {Hook, Action, tmux_test_fixture:command(Fixture,
+                [<<"has-session">>, <<"-t">>, <<"keep">>])}
+    after
+        ok = tmux_test_fixture:ensure_closed(Fixture)
+    end.
