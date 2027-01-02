@@ -266,7 +266,7 @@ require_client(#{executable := Executable} = Config, Context) ->
         {error, {invalid_tmux_version, _}} ->
             {ok, #{minimum := Required}} = tmux_capability:describe(program_owned),
             {error, #{code => invalid_tmux_version, component => client, required => Required,
-                hint => <<"Select a tmux executable at or above the required release.">>,
+                hint => <<"Select a tmux executable whose -V output is valid.">>,
                 outcome => not_started}};
         {error, _} = Error -> Error
     end.
