@@ -1,12 +1,15 @@
 -module(tmux_pane_exit_owner).
 -moduledoc false.
 -behaviour(gen_server).
--export([start/5, check/1, check/2, release/1, start_link/6, init/1,
+-export([start/5, check/1, check/2, release/1, remove_hook/1, start_link/6, init/1,
          handle_continue/2, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, format_status/1]).
 %% A wait prints nothing. A default reservation would let three waits fill the
 %% output capacity of their endpoint and block its other commands.
 -define(WAIT_LIMITS, #{max_stdout => 4096, max_stderr => 4096}).
+%% Hook registration and removal ignore stdout/stderr; drain them in O(1) memory
+%% so printing hooks never hit output_limit and kill the client on tmux 3.5-3.7c.
+-define(DISCARD_LIMITS, #{max_stdout => discard, max_stderr => discard}).
 -define(LIST_LIMITS, #{max_stdout => 8192, max_stderr => 4096}).
 %% Index 0 of a pane-died array that the wait adds to a pane. It does nothing.
 -define(ARRAY_MARK, <<"if-shell -F 0 libtmux-exit">>).
@@ -169,7 +172,7 @@ signal_on_exit(#{server := Server, target := Target, channel := Channel,
 register_hook(Server, Mark, Hook, #{ready_by := ReadyBy} = State) ->
     maybe
         {ok, Sequence} ?= tmux_command:sequence(Mark ++ Hook),
-        {ok, Op} ?= tmux_operation:start_before(Server, Sequence, ?WAIT_LIMITS, ReadyBy),
+        {ok, Op} ?= tmux_operation:start_before(Server, Sequence, ?DISCARD_LIMITS, ReadyBy),
         case await_step(fun(Time) -> tmux_operation:await(Op, Time) end, State) of
             {error, #{code := command_error}} when Mark =/= [] ->
                 register_hook(Server, [], Hook, State);
@@ -201,6 +204,8 @@ mark_array(Server, Target) ->
 %% PID guard and stop waiting after 900 ms without killing the tmux client: on
 %% tmux 3.5-3.7c killing a set-hook client while a printing after-set-hook runs
 %% ends the user's server.
+-doc false.
+-spec remove_hook(map()) -> ok | {error, map()}.
 remove_hook(#{server := Server, target := Target, hook := Hook}) ->
     OnlyMark = <<"#{==:#{pane-died},", ?ARRAY_MARK/binary, "}">>,
     Unset = fun(Name) ->
@@ -223,7 +228,7 @@ remove_hook(#{server := Server, target := Target, hook := Hook}) ->
         spawn(fun() ->
             Result = case tmux_identity:check(Identity, Pid) of
                 ok -> tmux_transport:run(Executable, Args,
-                    #{timeout_ms => 600000, max_stdout => 4096, max_stderr => 4096});
+                    #{timeout_ms => 600000, max_stdout => discard, max_stderr => discard});
                 Error -> Error
             end,
             Self ! {Ref, Result}

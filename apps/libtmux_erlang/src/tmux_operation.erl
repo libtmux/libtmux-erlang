@@ -79,7 +79,7 @@ start(Server, Command, Options) ->
     handle(tmux_server:submit(Server, Command, Options)).
 
 -doc false.
--spec start_before(tmux_server:t(), tmux_command:t(), tmux_server:command_options(), integer()) ->
+-spec start_before(tmux_server:t(), tmux_command:t(), map(), integer()) ->
     {ok, t()} | {error, failure()}.
 start_before(Server, Command, Options, Deadline) ->
     handle(tmux_server:submit_before(Server, Command, Options, Deadline)).

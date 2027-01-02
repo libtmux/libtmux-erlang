@@ -276,8 +276,8 @@ prepare(Executable, Arguments, Options) when is_map(Options) ->
     #{timeout_ms := Timeout, max_stdout := Out, max_stderr := Err,
       stdin := Input, env := Env, inherit_env := Inherit} = Config,
     Valid = maps:without(Allowed, Options) =:= #{} andalso
-            is_integer(Timeout, 1, 600000) andalso is_integer(Out, 0, 1048576) andalso
-            is_integer(Err, 0, 65536) andalso is_binary(Input) andalso
+            is_integer(Timeout, 1, 600000) andalso valid_limit(Out, 1048576) andalso
+            valid_limit(Err, 65536) andalso is_binary(Input) andalso
             byte_size(Input) =< 1048576 andalso is_map(Env) andalso is_boolean(Inherit),
     case Valid of
         false -> {error, #{code => invalid_argument, outcome => not_started}};
@@ -329,6 +329,9 @@ environment(Overrides, Inherit) ->
                 false -> {error, #{code => command_limit}}
             end
     end.
+
+valid_limit(discard, _) -> true;
+valid_limit(Value, Max) -> is_integer(Value, 0, Max).
 
 stream(Limit) -> #{limit => Limit, size => 0, chunks => [], buffer => <<>>,
                    sequence => 0, acknowledged => 0, credit => 0, eof => false}.
@@ -389,6 +392,8 @@ event({data, Stream, Bytes}, State) ->
     Received = byte_size(Bytes),
     case Received =< Credit andalso Credit > 0 of
         false -> stop_child(#{code => invalid_helper_frame}, State);
+        true when Limit =:= discard ->
+            grant(Stream, State#{Stream => Slot#{credit => 0, size => Size + Received}});
         true when Size + Received > Limit ->
             stop_child(#{code => output_limit, stream => Stream},
                        State#{Stream => Slot#{credit => 0}});
@@ -430,9 +435,10 @@ event(_, State) -> stop_child(#{code => invalid_helper_frame}, State).
 grant(Stream, #{phase := running, port := Port} = State) ->
     #{limit := Limit, size := Size, credit := 0, eof := false} = Slot = maps:get(Stream, State),
     %% One byte beyond the configured limit distinguishes exact EOF from overflow.
-    Credit = case maps:get(mode, State) of
-        channel -> 8192;
-        oneshot -> min(8192, max(1, Limit - Size))
+    Credit = case {maps:get(mode, State), Limit} of
+        {channel, _} -> 8192;
+        {oneshot, discard} -> 8192;
+        {oneshot, _} -> min(8192, max(1, Limit - Size))
     end,
     case send_frame(Port, tmux_transport_codec:credit(Stream, Credit)) of
         true -> State#{Stream => Slot#{credit => Credit}};

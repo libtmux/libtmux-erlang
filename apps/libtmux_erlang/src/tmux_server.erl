@@ -548,7 +548,7 @@ from_origin(Origin) ->
 -doc false.
 -spec submit(t(), tmux_command:t(), map()) ->
     {ok, {pid(), reference(), reference()}} | {error, map()}.
-submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms()).
+submit(Server, Command, Options) -> submit(Server, Command, Options, now_ms(), false).
 
 -doc false.
 -spec submit_before(t(), tmux_command:t(), map(), integer()) ->
@@ -557,21 +557,22 @@ submit_before(Server, Command, Options, Deadline) when is_map(Options), is_integ
     Started = now_ms(),
     case Deadline - Started of
         Remaining when Remaining > 0 ->
-            submit(Server, Command, Options#{deadline_ms => Remaining}, Started);
+            submit(Server, Command, Options#{deadline_ms => Remaining}, Started, true);
         _ -> before_send(#{code => deadline})
     end;
 submit_before(_, _, _, _) -> {error, #{code => invalid_operation_options}}.
 
-submit({server, Pid, Generation, Admission}, Command, Options, Started) ->
+submit({server, Pid, Generation, Admission}, Command, Options, Started, AllowDiscard) ->
     maybe
-        {ok, Spec} ?= submission(Command, Options, Started),
+        {ok, Spec} ?= submission(Command, Options, Started, AllowDiscard),
         Bytes = maps:get(bytes, Spec),
         {ok, Lease} ?= tmux_admission:reserve(Admission, self(), Bytes, maps:get(deadline, Spec)),
-        Packed = {maps:get(command, Spec), Options#{stdin => maps:get(stdin, Spec)}, Started},
+        Packed = {maps:get(command, Spec), Options#{stdin => maps:get(stdin, Spec)},
+                  Started, AllowDiscard},
         ok ?= tmux_admission:deliver(Admission, Lease, Bytes, Packed),
         {ok, {Pid, Generation, Lease}}
     end;
-submit(_, _, _, _) -> {error, #{code => invalid_server}}.
+submit(_, _, _, _, _) -> {error, #{code => invalid_server}}.
 
 server_request({server, Pid, Generation, _}, Kind, Timeout) ->
     Tag = make_ref(),
@@ -792,14 +793,16 @@ endpoint_options(#{socket_path := <<$/, _/binary>> = Socket} = Options)
     end;
 endpoint_options(_) -> {error, #{code => invalid_endpoint}}.
 
-submission(Command, Options, Started) when is_map(Options), is_integer(Started) ->
+submission(Command, Options, Started, AllowDiscard) when is_map(Options), is_integer(Started) ->
     Defaults = #{deadline_ms => 2500, max_stdout => 1048576, max_stderr => 65536,
                  stdin => <<>>, identity => observed},
     #{deadline_ms := Timeout, max_stdout := Out, max_stderr := Err,
       stdin := Input, identity := Identity} = maps:merge(Defaults, Options),
     Valid = maps:without(maps:keys(Defaults), Options) =:= #{} andalso
-            is_integer(Timeout, 1, 600000) andalso is_integer(Out, 0, 1048576) andalso
-            is_integer(Err, 0, 65536) andalso is_binary(Input) andalso byte_size(Input) =< 262144,
+            is_integer(Timeout, 1, 600000) andalso
+            valid_output_limit(Out, 1048576, AllowDiscard) andalso
+            valid_output_limit(Err, 65536, AllowDiscard) andalso
+            is_binary(Input) andalso byte_size(Input) =< 262144,
     case {Valid, Identity} of
         {false, _} -> {error, #{code => invalid_operation_options}};
         {_, same_connection} -> {error, #{code => unsupported_identity_guarantee}};
@@ -812,13 +815,19 @@ submission(Command, Options, Started) when is_map(Options), is_integer(Started) 
                     true -> {ok, #{command => Validated, args => Args,
                                   stdin => compact(Input), bytes => Bytes,
                                   max_stdout => Out, max_stderr => Err, deadline => Started + Timeout,
-                                  cost => 32768 + 2 * (Out + Err)}};
+                                  cost => 32768 + 2 * (reserved_bytes(Out) + reserved_bytes(Err))}};
                     false -> {error, #{code => command_limit}}
                 end
             end;
         _ -> {error, #{code => unsupported_identity_guarantee}}
     end;
-submission(_, _, _) -> {error, #{code => invalid_operation_options}}.
+submission(_, _, _, _) -> {error, #{code => invalid_operation_options}}.
+
+valid_output_limit(discard, _, true) -> true;
+valid_output_limit(Value, Max, _) -> is_integer(Value, 0, Max).
+
+reserved_bytes(discard) -> 0;
+reserved_bytes(Value) -> Value.
 
 endpoint_args(Config, Args) -> [<<"-u">>, <<"-N">>, <<"-S">>, maps:get(socket_path, Config) | Args].
 probe_args() -> [<<"list-commands">>, <<"-F">>, <<"#{pid}\t#{version}">>, <<"list-sessions">>].
@@ -880,8 +889,8 @@ new_operation(Owner, Deadline) ->
       handle => none, cost => 0, cancel => none, result => none,
       reprobed => false, retired => false, waiters => #{}}.
 
-admit(Id, Owner, {Command, Options, Started}, State) ->
-    case submission(Command, Options, Started) of
+admit(Id, Owner, {Command, Options, Started, AllowDiscard}, State) ->
+    case submission(Command, Options, Started, AllowDiscard) of
         {ok, Spec} ->
             Origin = maps:get(origin, State),
             case tmux_command:provenance(maps:get(command, Spec)) of
